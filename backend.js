@@ -23,7 +23,7 @@
     const r = await fetch(door + u.slice(cfg.url.length), init);
     // 404/405 with an HTML page or 429 from Cloudflare means the request never reached the database, so a retry is safe
     const html = /text\/html/.test(r.headers.get('content-type') || '');
-    return html && (r.status === 200 || r.status >= 400) ? fetch(input, init) : r;
+    return html || r.status === 405 ? fetch(input, init) : r;
   };
   const sb = lib.createClient(cfg.url, cfg.publishableKey, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: viaDoor } });
 

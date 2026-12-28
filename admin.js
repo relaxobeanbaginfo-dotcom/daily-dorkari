@@ -988,7 +988,7 @@ Sample dining item, dining, 390, 25</textarea></label>
     if (alertCache.error) { const m = alertCache.error; alertCache = null; return `<h1>Alerts and auto payments</h1>${device}<p class="notice bad">${esc(m)}</p>`; }
     const c = alertCache.cfg;
     const sb = window.DDSHOP_SUPABASE || {};
-    const hookUrl = (sb.url || '') + '/rest/v1/rpc/sms_in';
+    const hookUrl = (sb.url ? location.origin + '/db' : '') + '/rest/v1/rpc/sms_in';
     const headers = JSON.stringify({ apikey: sb.publishableKey || '', 'Content-Type': 'application/json' });
     const tpl = JSON.stringify({ p_secret: c.sms_secret || '', p_text: '%text%', p_from: '%from%' });
     const copy = (t) => `<button type="button" class="link small" data-a="copy" data-text="${esc(t)}">Copy</button>`;

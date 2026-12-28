@@ -1,7 +1,7 @@
 /* Daily Dorkari service worker: always loads the newest version when online,
    and falls back to the saved copy when the visitor is offline.
    Shop data (products, orders, chat) always comes from the server. */
-const CACHE = 'dd-v4';
+const CACHE = 'dd-v5';
 const SHELL = ['./', 'index.html', 'styles.css', 'supabase-config.js', 'backend.js', 'data.js', 'bd-geo.js', 'app.js', 'admin-growth.js', 'admin.js',
   'manifest.json', 'logo.png', 'logo-wide.png', 'logos/bkash.png', 'logos/nagad.png', 'logos/cod.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
