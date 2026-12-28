@@ -28,9 +28,9 @@
 
   /* ---------- storage ---------- */
   const DEFAULT_SLIDES = [
-    { kicker: 'রান্নাঘরের সব দরকারি জিনিস', title: 'Everything your kitchen needs', text: 'Utensils, cutters, juicers and more.', cta: 'Shop kitchen', link: '#/shop?cat=kitchen', bg: '#0F4349', kind: 'lounge', image: 'banners/kitchen.jpg' },
-    { kicker: 'ছোটদের জন্য বড় আনন্দ', title: 'Lunch boxes and bottles kids love', text: 'Cute, sturdy and ready for school.', cta: 'Shop for kids', link: '#/shop?cat=kids', bg: '#0F4349', kind: 'kids', image: 'banners/kids.jpg' },
-    { kicker: 'টেবিল সাজুক সুন্দর করে', title: 'Set a table your guests notice', text: 'Mats, mugs, straws and serving pieces.', cta: 'Shop dining', link: '#/shop?cat=dining', bg: '#0F4349', kind: 'classic', image: 'banners/dining.jpg' },
+    { kicker: 'রান্নাঘরের সব দরকারি জিনিস', title: 'Everything your kitchen needs', text: 'Utensils, cutters, juicers and more.', cta: 'Shop kitchen', link: '#/shop?cat=kitchen', bg: '#0F4349', kind: 'lounge', image: '/banners/kitchen.jpg' },
+    { kicker: 'ছোটদের জন্য বড় আনন্দ', title: 'Lunch boxes and bottles kids love', text: 'Cute, sturdy and ready for school.', cta: 'Shop for kids', link: '#/shop?cat=kids', bg: '#0F4349', kind: 'kids', image: '/banners/kids.jpg' },
+    { kicker: 'টেবিল সাজুক সুন্দর করে', title: 'Set a table your guests notice', text: 'Mats, mugs, straws and serving pieces.', cta: 'Shop dining', link: '#/shop?cat=dining', bg: '#0F4349', kind: 'classic', image: '/banners/dining.jpg' },
   ];
   function defaultSite() {
     return {
