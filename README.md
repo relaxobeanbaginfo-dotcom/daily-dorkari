@@ -12,9 +12,8 @@ browser that made them, and a yellow bar says so. The admin opens without a pass
 
 ## Going live
 1. Make a NEW Supabase project for Daily Dorkari. Never reuse the Relaxo project.
-2. In `supabase/setup.sql`, replace `OWNER_EMAIL@example.com` with the owner's email.
-3. In the SQL Editor, run in this order: setup, v2_accounts_alerts, v3_staff_lock, v4_phone_accounts_telegram,
-   v5_customer_profile, v6_growth, v7_security.
+2. In the SQL Editor, run `supabase/all.sql`, then `supabase/seed.sql` (the starting products).
+3. Add the owner: `insert into public.staff (email, name, role) values ('owner@email', 'Name', 'Owner');`
 4. Paste the project URL and publishable key into `supabase-config.js`. The preview bar disappears.
 5. Put this folder in a new GitHub repo and connect it to Cloudflare Pages.
 6. In Supabase > Authentication > URL Configuration, set the Site URL to the live address.
