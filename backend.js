@@ -14,7 +14,18 @@
   const active = !!(cfg && lib && lib.createClient && location.protocol !== 'file:' && !demoFlag);
   if (!active) { window.DDSHOP_BE = { active: false, preview: !cfg, offline: !!cfg && !local }; return; }
 
-  const sb = lib.createClient(cfg.url, cfg.publishableKey, { auth: { persistSession: true, autoRefreshToken: true } });
+  /* Requests go through our own address (/db, see functions/db), because some internet providers cannot
+     reach supabase.co. If that door is missing or over its daily limit, the direct address is tried. */
+  const door = location.origin + '/db';
+  const viaDoor = async (input, init) => {
+    const u = String(input && input.url ? input.url : input);
+    if (local || u.indexOf(cfg.url) !== 0 || (input && input.url)) return fetch(input, init);
+    const r = await fetch(door + u.slice(cfg.url.length), init);
+    // 404/405 with an HTML page or 429 from Cloudflare means the request never reached the database, so a retry is safe
+    const html = /text\/html/.test(r.headers.get('content-type') || '');
+    return html && (r.status === 200 || r.status >= 400) ? fetch(input, init) : r;
+  };
+  const sb = lib.createClient(cfg.url, cfg.publishableKey, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: viaDoor } });
 
   /* What lives where. */
   const PUBLIC_KEYS = ['products', 'categories', 'site', 'settings', 'coupons', 'pickupPoints', 'landings'];
@@ -457,7 +468,7 @@
     const path = `${folder || 'misc'}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
     const { error } = await sb.storage.from('media').upload(path, blob, { contentType: blob.type, cacheControl: '31536000', upsert: false });
     if (error) throw new Error('Photo upload failed: ' + errText(error));
-    return sb.storage.from('media').getPublicUrl(path).data.publicUrl;
+    return sb.storage.from('media').getPublicUrl(path).data.publicUrl.replace(cfg.url, '/db'); // our own address, see functions/db
   };
 
   /* Links in confirmation and password emails come back here. */
