@@ -220,7 +220,7 @@
 
   /* "ask" = added straight from a product card, so the customer has not chosen a colour yet.
      The cart and the checkout ask for it, and the order cannot be placed without it. */
-  function addToCart(pid, vid, qty, ask) {
+  function addToCart(pid, vid, qty, ask, from) {
     const p = productById(pid);
     if (!p) return false;
     const v = variantOf(p, vid);
@@ -232,9 +232,45 @@
     if (line) line.qty = want; else state.cart.push(Object.assign({ key, productId: p.id, variantId: v.id, qty }, ask ? { ask: true } : {}));
     track('add_to_cart', { productId: p.id, variantId: v.id, qty });
     save();
-
+    flyToCart(p, from);
+    cartPop(p, v, qty, ask);
+    drawCartCount();
     return true;
   }
+  /* Update the cart numbers in place, so the page never jumps or loses what was picked. */
+  function drawCartCount() {
+    const n = state.cart.reduce((a, l) => a + l.qty, 0);
+    document.querySelectorAll('.tools .bag b, .bottom-nav a[href="#/cart"] b').forEach((el) => { el.textContent = n; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); });
+    const t = document.querySelector('.mini-cart .mc-top span'); if (t) t.textContent = `${n} item${n === 1 ? '' : 's'}`;
+    const m = document.querySelector('.mini-cart .mc-total'); if (m) m.textContent = money(cartSubtotal());
+    const mc = document.querySelector('.mini-cart'); if (mc) mc.classList.toggle('none', !n), mc.setAttribute('aria-label', `Cart: ${n} item${n === 1 ? '' : 's'}, ${money(cartSubtotal())}`);
+  }
+  const calm = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function flyToCart(p, from) {
+    if (calm() || !from || !from.width || !document.body.animate) return;
+    const goal = ['.bottom-nav a[href="#/cart"] svg', '.tools .bag svg'].map((q) => document.querySelector(q)).filter(Boolean).map((el) => el.getBoundingClientRect()).find((r) => r.width && r.top >= 0 && r.bottom <= window.innerHeight);
+    if (!goal) return;
+    const d = document.createElement('div');
+    d.className = 'fly'; d.setAttribute('aria-hidden', 'true'); d.innerHTML = productPic(p);
+    const x = from.left + from.width / 2 - 28, y = from.top + from.height / 2 - 28;
+    d.style.left = x + 'px'; d.style.top = y + 'px';
+    document.body.appendChild(d);
+    const dx = goal.left + goal.width / 2 - 28 - x, dy = goal.top + goal.height / 2 - 28 - y;
+    d.animate([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'translateY(-26px) scale(1)', opacity: 1, offset: 0.25 }, { transform: `translate(${dx}px, ${dy}px) scale(.25)`, opacity: 0.5 }], { duration: 750, easing: 'cubic-bezier(.5,0,.3,1)' }).onfinish = () => d.remove();
+  }
+  /* "Added to cart" card: springs in from the top, away from the buttons, and leaves by itself. */
+  function cartPop(p, v, qty, ask) {
+    let el = document.getElementById('cart-pop');
+    if (!el) { el = document.createElement('div'); el.id = 'cart-pop'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    const unit = unitPrice(p, qty);
+    el.innerHTML = `<div class="cpop"><span class="cpop-pic">${productPic(p, v.hex)}</span>
+      <div class="cpop-txt"><strong><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7 12.5l3.4 3.4L17 9"/></svg>Added to cart</strong><span>${esc(p.name)}</span><small>${ask ? 'Choose the option in the cart · ' : p.variants.length > 1 ? esc(v.label) + ' · ' : ''}${qty > 1 ? qty + ' × ' : ''}${money(unit)}</small></div>
+      <a class="cpop-go" href="#/cart">View cart</a><i class="cpop-bar"></i></div>`;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(cartPop.t);
+    cartPop.t = setTimeout(() => el.classList.remove('show'), 3200);
+  }
+
   const linePick = (x) => (x.p.variants.length > 1 ? `<label class="lvar${x.l.ask ? ' need' : ''}"><span class="sr">Option for ${esc(x.p.name)}</span><select data-lvar="${esc(x.l.key)}">${x.l.ask ? '<option value="" selected disabled>Choose option</option>' : ''}${x.p.variants.map((v) => `<option value="${esc(v.id)}" ${!x.l.ask && v.id === x.v.id ? 'selected' : ''} ${v.stock > 0 ? '' : 'disabled'}>${esc(v.label)}${v.stock > 0 ? '' : ' (out of stock)'}</option>`).join('')}</select></label>` : '');
   function changeLine(key, vid) {
     const buy = state.buyNow && state.buyNow.key === key; const line = buy ? state.buyNow : state.cart.find((l) => l.key === key);
@@ -2183,6 +2219,7 @@
     flash = '';
     $('#app').innerHTML = note + html;
     backButton();
+    const cp = document.getElementById('cart-pop'); if (cp && /^#\/(cart|checkout)/.test(location.hash)) cp.classList.remove('show');
     const bag = $('#bag');
     if (bag && lpMin) bag.innerHTML = '';
     else if (bag) {
@@ -2300,7 +2337,8 @@ const home = /^#?\/?(\?.*)?$/.test(here);
       const pdp = el.closest('.buy4'); const sel = pdp && document.querySelector('input[name=variant]:checked');
       const qEl = pdp && $('#qty');
       const qty = Math.max(1, Math.min(99, parseInt((qEl && qEl.value) || '1', 10) || 1));
-      if (addToCart(el.dataset.pid, el.dataset.vid || (sel && sel.value), qty, !!el.dataset.ask)) location.hash = '#/cart';
+      const pic = pdp ? document.querySelector('.pdp-img') : (el.closest('.card') || el).querySelector('.card-img'); // the photo flies from here into the cart
+      addToCart(el.dataset.pid, el.dataset.vid || (sel && sel.value), qty, !!el.dataset.ask, (pic || el).getBoundingClientRect());
     },
     step(el) {
       const q = $('#qty'); if (!q) return;
