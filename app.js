@@ -612,6 +612,9 @@
   /* ---------- shared layout pieces ---------- */
   const svg = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ICON = {
+    arrow: svg('<path d="M3 12h18M15.5 6.5 21 12l-5.5 5.5"/>'), more: svg('<path d="M4 6h16M4 12h11M4 18h7"/>'), filter: svg('<path d="M4 6h1M9 6h11M4 12h1M9 12h11M4 18h1M9 18h11"/>'), up: svg('<path d="m6 15 6-6 6 6"/>'),
+    fire: svg('<path d="M12 3c1 4 5.5 5.500 5.500 10.500a5.500 5.500 0 0 1-11 0C6.500 11 8 9.500 8.500 8c1 .8 1.700 1.800 1.800 3C11.800 9 12.500 6 12 3z"/>'), tag: svg('<path d="M3.500 12.500V4.500h8l9 9-8 8z"/><circle cx="8" cy="9" r="1.300"/>'),
+    wa: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.200a9.700 9.700 0 0 0-8.400 14.600L2.300 21.700l5-1.300A9.700 9.700 0 1 0 12 2.200zm0 17.700a8 8 0 0 1-4.100-1.100l-.3-.2-3 .8.8-2.900-.2-.3A8 8 0 1 1 12 19.900zm4.400-6c-.2-.1-1.400-.7-1.700-.8-.2-.1-.4-.1-.5.1l-.8.9c-.1.2-.3.2-.5.1a6.600 6.600 0 0 1-3.300-2.900c-.2-.4.2-.4.7-1.300.1-.1 0-.3 0-.4l-.8-1.800c-.2-.5-.4-.4-.5-.4h-.5a.9.9 0 0 0-.6.3 2.700 2.700 0 0 0-.9 2c0 1.200.9 2.400 1 2.500.1.2 1.700 2.700 4.200 3.800 1.600.7 2.200.7 3 .6.500-.1 1.400-.6 1.600-1.200.2-.6.2-1.100.1-1.200l-.5-.3z"/></svg>',
     home: svg('<path d="M4 11 12 4l8 7v9h-5.5v-5.5h-5V20H4z"/>'),
     menu: svg('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>'),
     truck: svg('<path d="M3 6h11v10H3zM14 9.5h4l3 3.5v3h-7z"/><circle cx="7.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>'),
@@ -677,9 +680,10 @@
           <a class="hide-sm" href="#/account">${ICON.user}<small>Account</small></a>
           ${FT().wishlist ? `<a class="hide-sm" href="#/wishlist">${ICON.heart}${state.wishlist.length ? `<b>${state.wishlist.length}</b>` : ''}<small>Wishlist</small></a>` : ''}
           <a class="bag" href="#/cart" aria-label="Cart, ${count} item${count === 1 ? '' : 's'}">${ICON.cart}<b>${count}</b><small>Cart</small></a>
+          <button class="hide-sm more-btn" type="button" data-action="menu" aria-controls="menu">${ICON.more}<small>More</small></button>
         </div>
       </div>
-      <div class="catbar"><nav aria-label="Categories"><a href="#/shop"${/^#\/shop/.test(location.hash) && !curCat ? ' class="on"' : ''}>All products</a>${cats.map((c) => `<a href="#/shop?cat=${c.slug}"${c.slug === curCat ? ' class="on"' : ''}>${esc(c.name)}</a>`).join('')}</nav></div>
+      <div class="catbar"><nav aria-label="Categories"><a href="#/shop"${/^#\/shop/.test(location.hash) && !curCat && !hashParams().get('flag') ? ' class="on"' : ''}>All products</a>${state.products.some((p) => offPct(p)) ? `<a href="#/shop?flag=sale"${hashParams().get('flag') === 'sale' ? ' class="on"' : ''}>Offer Zone</a>` : ''}${cats.map((c) => `<a href="#/shop?cat=${c.slug}"${c.slug === curCat ? ' class="on"' : ''}>${esc(c.name)}</a>`).join('')}</nav></div>
     </header>
     ${/^#\/(cart|checkout)/.test(location.hash) ? '' : `<a class="mini-cart${count ? "" : " none"}" href="#/cart" aria-label="Cart: ${count} item${count === 1 ? '' : 's'}, ${money(cartSubtotal())}">
       <span class="mc-top">${ICON.bag}<span>${count} item${count === 1 ? '' : 's'}</span></span>
@@ -740,21 +744,16 @@
             ${wa ? `<a href="https://wa.me/${esc(wa)}" rel="noopener" target="_blank" aria-label="WhatsApp" title="WhatsApp">${fi.wa}</a>` : ''}
             ${st.facebook ? `<a href="${esc(st.facebook)}" rel="noopener" target="_blank" aria-label="Facebook" title="Facebook">${fi.fb}</a>` : ''}
           </div>
+          <div class="ft-contact">
+            ${st.address ? `<p>${fi.pin}<span>${esc(st.address)}</span></p>` : ''}
+            ${st.phone ? `<a href="tel:${esc(tel)}">${fi.phone}<span>${esc(st.phone)}</span></a>` : ''}
+            ${st.email ? `<a href="mailto:${esc(st.email)}">${fi.mail}<span>${esc(st.email)}</span></a>` : ''}
+          </div>
         </div>
-        <nav class="ft-col" aria-label="Shop">
-          <h2>Shop</h2>
-          <a href="#/shop">All products</a>${ST().gift.on ? '<a href="#/gift-cards">Gift cards</a>' : ''}<a href="#/wishlist">Saved items</a>
-        </nav>
-        <nav class="ft-col" aria-label="Help">
-          <h2>Help</h2>
-          <a href="#/track">Track order</a><a href="#/policy/shipping">Shipping</a><a href="#/policy/returns">Returns</a><a href="#/contact">Contact us</a>
-        </nav>
-        <div class="ft-col ft-contact">
-          <h2>Get in touch</h2>
-          ${st.phone ? `<a href="tel:${esc(tel)}">${fi.phone}<span>${esc(st.phone)}</span></a>` : ''}
-          ${st.email ? `<a href="mailto:${esc(st.email)}">${fi.mail}<span>${esc(st.email)}</span></a>` : ''}
-          ${st.address ? `<p>${fi.pin}<span>${esc(st.address)}</span></p>` : ''}
-        </div>
+        <nav class="ft-col" aria-label="Information"><h2>Information</h2><a href="#/contact">Contact us</a><a href="#/policy/terms">Terms &amp; Conditions</a><a href="#/policy/privacy">Privacy Policy</a></nav>
+        <nav class="ft-col" aria-label="Shop by"><h2>Shop By</h2>${state.categories.slice(0, 7).map((c) => `<a href="#/shop?cat=${esc(c.slug)}">${esc(c.name)}</a>`).join('')}</nav>
+        <nav class="ft-col" aria-label="Support"><h2>Support</h2><a href="#/track">Order Tracking</a><a href="#/account">My Account</a><a href="#/wishlist">Wishlist</a><a href="#/policy/shipping">Shipping</a>${ST().gift.on ? '<a href="#/gift-cards">Gift cards</a>' : ''}</nav>
+        <nav class="ft-col" aria-label="Consumer policy"><h2>Consumer Policy</h2><a href="#/policy/returns">Return Policy</a><a href="#/returns">Ask for a Return</a></nav>
       </div>
       ${payBadges() ? `<div class="ft-pay"><span>We accept</span><div class="ft-pay-list">${payBadges()}</div></div>` : ''}
       <div class="ft-bottom">
@@ -773,27 +772,110 @@
   const catPic = (c, fallbackKind, fallbackHex) => (c.image ? photo(c.image, c.name) : art(fallbackKind, fallbackHex, { label: c.name, plant: true }));
 
   const hasOptions = (p) => p.variants.length > 1;
-  function card(p) {
+  const offPct = (p) => (p.compareAt > p.price ? Math.round((1 - p.price / p.compareAt) * 100) : 0);
+  function card(p, big) {
+    big = big === true;
     const out = stockOf(p) <= 0;
     const pick = buyVariant(p);
     const wish = state.wishlist.includes(p.id);
-    const off = p.compareAt ? Math.round((1 - p.price / p.compareAt) * 100) : 0;
+    const off = offPct(p);
     const link = `#/product/${p.slug}`;
-    return `<article class="card">
-      <a class="card-img" href="${link}" aria-label="${esc(p.name)}">
-        ${productPic(p)}
-        <span class="tags">${off ? `<span class="badge">-${off}%</span>` : ''}${out ? '<span class="sold">Sold out</span>' : p.bestSeller ? '<span class="hot">Top pick</span>' : ''}</span>
-      </a>
+    const main = out ? `<a class="btn cta" href="${link}">Read more</a>`
+      : hasOptions(p) ? `<a class="btn cta" href="${link}">${ICON.cart}Choose Option</a>`
+      : `<button class="btn cta" data-action="add" data-pid="${p.id}" data-vid="${pick.id}">${ICON.cart}Add To Cart</button>`;
+    const fast = !big || out ? '' : hasOptions(p) ? `<a class="btn cta fast" href="${link}">${ICON.cart}Buy Now</a>`
+      : `<button class="btn cta fast" data-action="buyNow" data-pid="${p.id}" data-vid="${pick.id}">${ICON.cart}Buy Now</button>`;
+    return `<article class="card${big ? ' big' : ''}">
+      <a class="card-img" href="${link}" aria-label="${esc(p.name)}">${productPic(p)}</a>
+      ${out ? '<span class="flag sold">Sold Out</span>' : p.bestSeller ? `<span class="flag hot">${big ? ICON.fire : ''}Best Selling</span>` : ''}
+      ${off && !big ? `<span class="flag off">Save ${off}%</span>` : ''}
       <button class="heart" data-action="wish" data-pid="${p.id}" aria-pressed="${wish}" aria-label="${wish ? 'Remove from saved' : 'Save'}">${wish ? ICON.heartFull : ICON.heart}</button>
       <div class="card-body">
         <h3><a href="${link}">${esc(p.name)}</a></h3>
-        <p class="price"><span>${money(p.price)}</span>${p.compareAt ? `<s>${money(p.compareAt)}</s><em>Save ${money(p.compareAt - p.price)}</em>` : ''}</p>
-        <div class="card-btns">${out ? `<a class="btn cta" href="${link}">Read more</a>`
-          : hasOptions(p) ? `<a class="btn cta" href="${link}">Choose option</a><a class="btn cta fast" href="${link}">Buy now</a>`
-          : `<button class="btn cta" data-action="add" data-pid="${p.id}" data-vid="${pick.id}">${ICON.cart}Add to cart</button><button class="btn cta fast" data-action="buyNow" data-pid="${p.id}" data-vid="${pick.id}">Buy now</button>`}</div>
+        <p class="price"><span>${money(p.price)}</span>${p.compareAt ? `<s>${money(p.compareAt)}</s>${big ? `<em>Save ${money(p.compareAt - p.price)}</em>` : ''}` : ''}</p>
+        <div class="card-btns">${main}${fast}</div>
       </div>
     </article>`;
   }
+
+  /* A row of products that slides by itself, by finger and with the dots under it. */
+  const railAt = {};
+  let railTimers = [];
+  const rail = (id, list, big) => `<div class="prail${big ? ' prail-big' : ''}" data-rail="${esc(id)}"><div class="prail-track">${list.map((p) => card(p, big)).join('')}</div><div class="rdots" aria-label="Pages of products"></div></div>`;
+  function startRails() {
+    railTimers.forEach(clearInterval); railTimers = [];
+    const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.querySelectorAll('.prail').forEach((box, k) => {
+      const track = box.firstElementChild, dots = box.lastElementChild, id = box.dataset.rail;
+      let pages = 1, hold = 0;
+      const now = () => Math.min(pages - 1, Math.round(track.scrollLeft / Math.max(1, track.clientWidth)));
+      const mark = () => { railAt[id] = track.scrollLeft; const c = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4 ? pages - 1 : now(); [...dots.children].forEach((d, i) => d.setAttribute('aria-current', String(i === c))); };
+      const lay = () => {
+        pages = Math.max(1, Math.ceil((track.scrollWidth - 8) / Math.max(1, track.clientWidth)));
+        dots.innerHTML = pages > 1 ? Array.from({ length: pages }, (_, i) => `<button type="button" data-action="rail-to" data-i="${i}" aria-label="Page ${i + 1}"></button>`).join('') : '';
+        mark();
+      };
+      if (railAt[id]) track.scrollTo({ left: railAt[id], behavior: 'instant' });
+      lay();
+      box._go = (i) => { hold = Date.now() + 12000; track.scrollTo({ left: i * track.clientWidth, behavior: 'smooth' }); };
+      track.addEventListener('scroll', mark, { passive: true });
+      ['pointerdown', 'touchstart', 'wheel', 'focusin'].forEach((n) => track.addEventListener(n, () => { hold = Date.now() + 12000; }, { passive: true }));
+      if (pages < 2 || still) return;
+      let seen = false;
+      if ('IntersectionObserver' in window) new IntersectionObserver((e) => { seen = e[0].isIntersecting; }, { threshold: 0.4 }).observe(box);
+      railTimers.push(setInterval(() => {
+        if (!seen || document.hidden || Date.now() < hold || box.matches(':hover')) return;
+        const end = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
+        track.scrollTo({ left: end ? 0 : track.scrollLeft + track.clientWidth, behavior: 'smooth' });
+      }, 5200 + k * 350));
+    });
+  }
+
+  /* The category shelf at the top of the home page: one category in front, the others beside it. */
+  let shelfAt = 0; let shelfTimer = null; let shelfHold = 0;
+  const shelfCats = () => state.categories.filter((c) => state.products.some((p) => p.category === c.slug));
+  function shelf() {
+    const cats = shelfCats();
+    if (!cats.length) return '';
+    return `<section class="shelf" aria-roledescription="carousel" aria-label="Shop by category">
+      <div class="sh-stage">${cats.map((c, i) => `<button type="button" class="sh-item" data-action="shelf-pick" data-i="${i}" aria-label="${esc(c.name)}"><span class="sh-pic">${catPic(c, 'accessory', '#0F4349')}</span><span class="sh-base"></span></button>`).join('')}</div>
+      <div class="sh-info">
+        <button type="button" class="sh-nav" data-action="shelf" data-d="-1" aria-label="Previous category">${ICON.left}</button>
+        <div class="sh-text" aria-live="off"></div>
+        <button type="button" class="sh-nav" data-action="shelf" data-d="1" aria-label="Next category">${ICON.right}</button>
+      </div>
+      <div class="sh-tabs">${cats.map((c, i) => `<button type="button" data-action="shelf-to" data-i="${i}"><span>${esc(c.name)}</span><small>${state.products.filter((p) => p.category === c.slug).length}</small></button>`).join('')}</div>
+    </section>`;
+  }
+  function drawShelf() {
+    const root = document.querySelector('.shelf'); if (!root) return;
+    const cats = shelfCats(); const n = cats.length;
+    shelfAt = ((shelfAt % n) + n) % n;
+    root.querySelectorAll('.sh-item').forEach((el, i) => {
+      let d = i - shelfAt; if (d > n / 2) d -= n; if (d < -n / 2) d += n;
+      const a = Math.abs(d);
+      el.style.setProperty('--d', d); el.style.setProperty('--a', a);
+      el.classList.toggle('on', d === 0); el.style.zIndex = 20 - a; el.dataset.far = a > 2 ? '1' : '';
+      el.tabIndex = d === 0 ? 0 : -1;
+    });
+    const c = cats[shelfAt]; const list = state.products.filter((p) => p.category === c.slug);
+    root.querySelector('.sh-text').innerHTML = `<h2>${esc(c.name)}</h2>${c.nameBn ? `<p class="sh-bn" lang="bn">${esc(c.nameBn)}</p>` : ''}<p class="sh-meta"><b>${money(Math.min(...list.map((p) => p.price)))}</b> থেকে শুরু<i></i>${list.length} item${list.length === 1 ? '' : 's'}</p><a class="btn sh-go" href="#/shop?cat=${esc(c.slug)}">Shop now ${ICON.right}</a>`;
+    const tabs = root.querySelector('.sh-tabs');
+    [...tabs.children].forEach((b, i) => b.setAttribute('aria-current', String(i === shelfAt)));
+    const on = tabs.children[shelfAt];
+    tabs.scrollTo({ left: on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
+  }
+  function startShelf() {
+    clearInterval(shelfTimer);
+    const root = document.querySelector('.shelf'); if (!root) return;
+    drawShelf();
+    const stage = root.querySelector('.sh-stage'); let x0 = null;
+    stage.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+    stage.addEventListener('touchend', (e) => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 36) turnShelf(shelfAt + (dx < 0 ? 1 : -1)); });
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    shelfTimer = setInterval(() => { if (document.hidden || Date.now() < shelfHold || root.matches(':hover') || root.contains(document.activeElement) || root.getBoundingClientRect().bottom < 120) return; shelfAt++; drawShelf(); }, 3600);
+  }
+  function turnShelf(i) { shelfHold = Date.now() + 9000; shelfAt = i; drawShelf(); }
 
   const grid = (list, cls) => `<div class="grid ${cls || ''}">${list.map(card).join('')}</div>`;
   const rowItem = (p) => `<div class="row-item">
@@ -871,6 +953,7 @@
     const head = r.source === 'Facebook' ? `<p class="rec">${ICON.thumb} Recommends on Facebook</p>` : `<p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p>`;
     return `<figure class="quote">${head}<p>${esc(r.text)}</p><footer>${esc(r.author)}</footer></figure>`;
   }
+  const secHead = (t, href, more) => `<div class="sec-head"><h2>${esc(t)}</h2><a href="${href}">${more}${ICON.arrow}</a></div>`;
   function home() {
     setMeta(ST().businessName, 'Kitchen tools, dining, baby and kids items, cleaning and home essentials, delivered across Bangladesh.');
     const best = state.products.filter((p) => p.bestSeller);
@@ -882,8 +965,10 @@
     const from = (slug) => { const l = inCat(slug); return l.length ? `From ${money(Math.min(...l.map((p) => p.price)))}` : ''; };
     const withItems = state.categories.filter((c) => inCat(c.slug).length);
     const promos = ['bath', 'home'].map((s) => withItems.find((c) => c.slug === s)).filter(Boolean);
+    const deals = state.products.filter((p) => offPct(p));
     const all = show.all ? state.products.slice().reverse() : [];
-    return `<div class="hero"><section class="slider" aria-roledescription="carousel" aria-label="Offers">
+    return `${show.categories ? shelf() : ''}
+    <div class="hero"><section class="slider" aria-roledescription="carousel" aria-label="Offers">
       ${SLIDES.map((sl, k) => { const tc = sl.image ? { fg: '#FBF6F0', ac: '#FFC72C' } : textOn(sl.bg); return `<div class="slide${sl.image ? ' has-photo' : ''}" style="--bg:${esc(sl.bg)};--fg:${tc.fg};--ac:${tc.ac}${sl.image ? `;background-image:url('${esc(sl.image)}')` : ''}" role="group" aria-roledescription="slide" aria-label="${k + 1} of ${SLIDES.length}">
         <div class="slide-copy">
           ${sl.kicker ? `<p class="slide-kicker">${esc(sl.kicker)}</p>` : ''}
@@ -900,16 +985,9 @@
       <div class="promos">${promos.map((c) => `<a href="#/shop?cat=${c.slug}"><span><strong>${esc(c.name)}</strong><small>${from(c.slug)}</small></span>${c.image ? photo(c.image, '') : ''}</a>`).join('')}</div>
     </div>
 
-    ${show.categories && withItems.length ? `<section class="cats" aria-label="Featured categories">
-      <h2 class="sec-mid">Featured categories</h2>
-      <button class="cat-nav prev" type="button" data-action="cat-scroll" data-d="-1" aria-label="Previous categories">${ICON.left}</button>
-      <div class="cat-row">${withItems.map((c) => `<a href="#/shop?cat=${c.slug}"><span class="cat-img">${catPic(c, 'accessory', '#0F4349')}</span><strong>${esc(c.name)}</strong></a>`).join('')}</div>
-      <button class="cat-nav next" type="button" data-action="cat-scroll" data-d="1" aria-label="More categories">${ICON.right}</button>
-    </section>` : ''}
-
-    ${show.best && picks.length ? `<section class="section">
-      <h2 class="sec-mid">Top picks</h2>
-      ${grid(picks, 'picks')}
+    ${show.best && picks.length ? `<section class="section top-sell">
+      <h2 class="sec-mid">Top Selling Products</h2>
+      <div class="grid picks">${picks.map((p) => card(p, true)).join('')}</div>
     </section>` : ''}
 
     <div class="assure">
@@ -919,9 +997,11 @@
       <div>${ICON.box}<span>Track your order any time</span></div>
     </div>
 
+    ${deals.length > 2 ? `<section class="deals"><div class="deals-head"><h2>${ICON.tag}Offer Zone</h2><a class="btn" href="#/shop?flag=sale">View All Offers ${ICON.right}</a></div>${rail('deals', deals)}</section>` : ''}
+
     ${withItems.map((c) => `<section class="section">
-      <div class="sec-head"><h2>${esc(c.name)}</h2><a href="#/shop?cat=${c.slug}">View all</a></div>
-      ${grid(inCat(c.slug).slice(0, wide() ? 5 : 4), 'five')}
+      ${secHead(c.name, '#/shop?cat=' + c.slug, 'View all items')}
+      ${rail('c-' + c.slug, inCat(c.slug).slice(0, 10))}
     </section>`).join('')}
 
     ${show.trust && reviews.length ? `<section class="section trust">
@@ -930,7 +1010,7 @@
     </section>` : ''}
 
     ${all.length ? `<section class="section">
-      <div class="sec-head"><h2>Just for you</h2><a href="#/shop">View all products</a></div>
+      ${secHead('Just For You', '#/shop', 'View all products')}
       ${grid(all.slice(0, homeCount), 'five')}
       ${homeCount < all.length ? '<p class="centre-link"><button class="btn ghost" type="button" data-action="load-more">Load more</button></p>' : ''}
     </section>` : ''}`;
@@ -941,11 +1021,17 @@
     params = params || {};
     const q = (params.q || '').trim();
     const cat = params.cat || '';
+    const cats = cat.split(',').filter(Boolean);
     const tag = params.tag || '';
+    const flags = (params.flag || '').split(',').filter(Boolean);
     const sort = params.sort || 'best';
     const page = Math.max(1, parseInt(params.page || '1', 10) || 1);
     const ql = q.toLowerCase();
-    let list = state.products.filter((p) => (!cat || p.category === cat) && (!tag || p.tags.includes(tag)) && (!ql || (p.name + ' ' + p.tags.join(' ') + ' ' + p.category).toLowerCase().includes(ql)));
+    const base = state.products.filter((p) => (!cats.length || cats.includes(p.category)) && (!tag || p.tags.includes(tag)) && (!ql || (p.name + ' ' + p.tags.join(' ') + ' ' + p.category + ' ' + catName(p.category)).toLowerCase().includes(ql)));
+    const top = Math.max(100, Math.ceil(Math.max(0, ...state.products.map((p) => p.price)) / 50) * 50);
+    const lo = Math.max(0, Math.min(top, Number(params.min) || 0));
+    const hi = Math.max(lo, Math.min(top, Number(params.max) || top));
+    let list = base.filter((p) => p.price >= lo && p.price <= hi && (!flags.includes('sale') || offPct(p)) && (!flags.includes('best') || p.bestSeller) && (!flags.includes('stock') || stockOf(p) > 0));
     if (sort === 'price-asc') list = list.slice().sort((a, b) => a.price - b.price);
     if (sort === 'price-desc') list = list.slice().sort((a, b) => b.price - a.price);
     if (sort === 'rating') list = list.slice().sort((a, b) => b.rating - a.rating);
@@ -953,24 +1039,36 @@
     const pages = Math.max(1, Math.ceil(list.length / per));
     const cur = Math.min(page, pages);
     const items = list.slice((cur - 1) * per, cur * per);
-    const link = (o) => '#/shop?' + qs(Object.assign({ q, cat, tag, sort }, o));
+    const link = (o) => '#/shop?' + qs(Object.assign({ q, cat, tag, sort, flag: flags.join(','), min: lo || '', max: hi < top ? hi : '' }, o));
     const roomLabel = tag ? (ROOMS.find((r) => r.tag === tag) || {}).label : '';
-    const title = roomLabel || (cat ? catName(cat) : q ? 'Search results' : 'All products');
+    const title = roomLabel || (q ? `Search: ${q}` : cats.length === 1 ? catName(cats[0]) : flags.length === 1 && flags[0] === 'sale' && !cats.length ? 'Offer Zone' : 'All Products');
     setMeta(`${title} | Daily Dorkari`, 'Browse kitchen, dining, kids, cleaning and home items.');
-    return `<div class="title-band"><h1>${esc(title)}</h1></div>
-    ${crumbs([['#/', 'Home'], [null, title]])}
-    <div class="page-head"><div><p class="sub">${list.length} item${list.length === 1 ? '' : 's'}${q ? ` for “${esc(q)}”` : ''}</p></div></div>
-    <form class="toolbar" data-form="shop-filter">
-      ${tag ? `<input type="hidden" name="tag" value="${esc(tag)}">` : ''}
-      <label>Search <input name="q" type="search" value="${esc(q)}" placeholder="Search products"></label>
-      <label>Category <select name="cat"><option value="">All</option>${state.categories.map((c) => `<option value="${c.slug}" ${c.slug === cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-      <label>Sort <select name="sort">${[['best', 'Recommended'], ['price-asc', 'Price: low to high'], ['price-desc', 'Price: high to low'], ['rating', 'Top rated']].map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      <button class="btn small">Apply</button>
-    </form>
-    ${items.length ? grid(items) : !state.products.length ? '<p class="empty">New products are coming soon. Use Live chat to ask about anything.</p>' : `<p class="empty">No products match${q ? ` “${esc(q)}”` : ''}. Try another word or <a href="#/shop">browse all products</a>.</p>`}
-    ${pages > 1 ? `<nav class="pager" aria-label="Pages">${cur > 1 ? `<a href="${link({ page: cur - 1 })}">Previous</a>` : ''}<span>Page ${cur} of ${pages}</span>${cur < pages ? `<a href="${link({ page: cur + 1 })}">Next</a>` : ''}</nav>` : ''}`;
+    const active = cats.length + flags.length + (lo > 0 || hi < top ? 1 : 0);
+    const box = (name, v, t, on, n) => `<label><input type="checkbox" name="${name}" value="${esc(v)}" ${on ? 'checked' : ''}><span>${esc(t)}</span>${n === undefined ? '' : `<small>${n}</small>`}</label>`;
+    return `<div class="shop-top"><h1>${esc(title)}</h1><nav aria-label="Breadcrumb"><a href="#/">Home</a>${ICON.right}<span aria-current="page">${esc(title)}</span></nav></div>
+    <div class="shop">
+      <form class="shop-side" id="shop-form" data-form="shop-filter">
+        <div class="side-top"><strong>Filters</strong><button type="button" class="link" data-action="filters">✕ Close</button></div>
+        ${tag ? `<input type="hidden" name="tag" value="${esc(tag)}">` : ''}${q ? `<input type="hidden" name="q" value="${esc(q)}">` : ''}
+        <details open><summary>Price range</summary>
+          <div class="range" style="--lo:${(lo / top) * 100}%;--hi:${(hi / top) * 100}%"><p><output data-out="min">${money(lo)}</output><output data-out="max">${money(hi)}</output></p>
+            <div class="range-bar"><input type="range" name="min" min="0" max="${top}" step="10" value="${lo}" aria-label="Lowest price"><input type="range" name="max" min="0" max="${top}" step="10" value="${hi}" aria-label="Highest price"></div></div></details>
+        <details open><summary>Filter by category</summary><div class="checks">${state.categories.map((c) => box('cat', c.slug, c.name, cats.includes(c.slug), state.products.filter((p) => p.category === c.slug).length)).join('')}</div></details>
+        <details open><summary>Product flag</summary><div class="checks">${box('flag', 'best', 'Best selling', flags.includes('best'))}${box('flag', 'sale', 'On offer', flags.includes('sale'))}${box('flag', 'stock', 'In stock', flags.includes('stock'))}</div></details>
+        <div class="side-go">${active ? `<a class="btn ghost" href="#/shop${q ? '?' + qs({ q }) : ''}">Clear all</a>` : ''}<button class="btn side-show">Show results</button></div>
+      </form>
+      <div class="shop-main">
+        <div class="shop-bar"><button type="button" class="btn ghost filt" data-action="filters">${ICON.filter}Filters${active ? ` (${active})` : ''}</button>
+          <label><span>Sort by:</span><select name="sort" form="shop-form">${[['best', 'Default sorting'], ['price-asc', 'Price: low to high'], ['price-desc', 'Price: high to low'], ['rating', 'Top rated']].map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          <p>${list.length} item${list.length === 1 ? '' : 's'}</p></div>
+        ${items.length ? grid(items, 'four') : !state.products.length ? '<p class="empty">New products are coming soon. Use Live chat to ask about anything.</p>' : `<p class="empty">No products match${q ? ` “${esc(q)}”` : ' these filters'}. Try another word or <a href="#/shop">browse all products</a>.</p>`}
+        ${pages > 1 ? `<nav class="pager" aria-label="Pages">${cur > 1 ? `<a href="${link({ page: cur - 1 })}">Previous</a>` : ''}<span>Page ${cur} of ${pages}</span>${cur < pages ? `<a href="${link({ page: cur + 1 })}">Next</a>` : ''}</nav>` : ''}
+      </div>
+    </div>`;
   }
 
+  let pickedVid = '';
+  document.addEventListener('change', (e) => { if (e.target.name === 'variant') pickedVid = e.target.value; });
   function productPage(m) {
     const p = productBySlug(decodeURIComponent(m[1]));
     if (!p) return notFound('This product is no longer available.');
@@ -983,38 +1081,51 @@
       '@context': 'https://schema.org', '@type': 'Product', name: p.name, description: p.description, sku: p.id,
       offers: { '@type': 'Offer', price: p.price, priceCurrency: 'BDT', availability: stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' },
     };
-    return `${crumbs([['#/', 'Home'], ['#/shop?cat=' + p.category, catName(p.category)]], '#/shop?cat=' + p.category)}
-    <div class="pdp">
-      <div class="pdp-media"><div class="pdp-img">${productPic(p)}</div>${p.images && p.images.length > 1 ? `<div class="thumbs">${p.images.map((src, k) => `<button type="button" data-action="pdp-photo" data-src="${esc(src)}" aria-label="Photo ${k + 1}">${photo(src, p.name + ' photo ' + (k + 1))}</button>`).join('')}</div>` : ''}</div>
+    const tel = (state.site.phone || '').replace(/[^0-9+]/g, '');
+    const vid = hasOptions(p) ? '' : ` data-vid="${buyVariant(p).id}"`;
+    const shots = p.images || [];
+    const chosen = (p.variants.find((v) => v.id === pickedVid && v.stock > 0) || buyVariant(p)).id; // keeps the customer's colour when the page redraws
+    const more = state.products.filter((x) => x.category === p.category && x.id !== p.id).slice(0, 10);
+    return `<div class="shop-top pdp-top"><nav aria-label="Breadcrumb"><a href="#/">Home</a>${ICON.right}<a href="#/shop?cat=${esc(p.category)}">${esc(catName(p.category))}</a>${ICON.right}<span aria-current="page">${esc(p.name)}</span></nav></div>
+    <div class="pdp panel">
+      <div class="pdp-media${shots.length > 1 ? ' has-thumbs' : ''}">
+        ${shots.length > 1 ? `<div class="thumbs">${shots.map((src, k) => `<button type="button" data-action="pdp-photo" data-src="${esc(src)}" aria-label="Photo ${k + 1}" aria-current="${k === 0}">${photo(src, p.name + ' photo ' + (k + 1))}</button>`).join('')}</div>` : ''}
+        <div class="pdp-shot"><div class="pdp-img">${productPic(p)}</div>${shots.length > 1 ? `<button type="button" class="shot-nav prev" data-action="pdp-turn" data-d="-1" aria-label="Previous photo">${ICON.left}</button><button type="button" class="shot-nav next" data-action="pdp-turn" data-d="1" aria-label="Next photo">${ICON.right}</button>` : ''}</div>
+      </div>
       <div class="pdp-info">
         <h1>${esc(p.name)}</h1>
-        <p class="price">${money(p.price)}${p.compareAt ? ` <s>${money(p.compareAt)}</s> <span class="save">Save ${money(p.compareAt - p.price)}</span>` : ''}</p>
-        ${reviews.length ? `<p class="muted small">★ ${(reviews.reduce((a, r) => a + r.rating, 0) / reviews.length).toFixed(1)} · ${reviews.length} review${reviews.length === 1 ? '' : 's'}</p>` : ''}
-        <p class="stock-line ${stock > 0 ? (stock <= 5 ? 'low' : 'ok') : 'out'}">${stock > 0 ? (stock <= 5 ? `Only ${stock} left` : 'In stock') : 'Out of stock'}${ST().freeAll ? ' · Free delivery all over Bangladesh' : ''}</p>
-        ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ''}
+        <p class="price">${money(p.price)}${p.compareAt ? ` <s>${money(p.compareAt)}</s> <span class="flag off">Save ${offPct(p)}%</span>` : ''}</p>
+        <p class="stock-line ${stock > 0 ? (stock <= 5 ? 'low' : 'ok') : 'out'}">${stock > 0 ? (stock <= 5 ? `Only ${stock} left` : 'In stock') : 'Out of stock'}${reviews.length ? ` · ★ ${(reviews.reduce((a, r) => a + r.rating, 0) / reviews.length).toFixed(1)} (${reviews.length})` : ''}${ST().freeAll ? ' · Free delivery all over Bangladesh' : ''}</p>
         ${bundleParts.length ? `<p class="small"><strong>Includes:</strong></p><ul class="plain">${bundleParts.map((x) => `<li><a href="#/product/${x.slug}">${esc(x.name)}</a></li>`).join('')}</ul>` : ''}
-        ${hasOptions(p) ? `<fieldset class="variants"><legend>Choose option</legend>${p.variants.map((v) => `<label class="swatch"><input type="radio" name="variant" value="${esc(v.id)}" ${v.id === buyVariant(p).id ? 'checked' : ''} ${v.stock > 0 ? '' : 'disabled'}><span class="chip" style="background:${esc(v.hex || '#ccc')}"></span>${esc(v.label)}${v.stock > 0 ? '' : ' (out of stock)'}</label>`).join('')}</fieldset>` : ''}
-        <div class="buy">
+        ${hasOptions(p) ? `<fieldset class="variants"><legend>Choose option:</legend>${p.variants.map((v) => `<label class="swatch"><input type="radio" name="variant" value="${esc(v.id)}" ${v.id === chosen ? 'checked' : ''} ${v.stock > 0 ? '' : 'disabled'}><span class="chip" style="background:${esc(v.hex || '#ccc')}"></span>${esc(v.label)}${v.stock > 0 ? '' : ' (out of stock)'}</label>`).join('')}</fieldset>` : ''}
+        <div class="qty-row"><span>Quantity:</span>
           <div class="stepper" role="group" aria-label="Quantity">
             <button type="button" data-action="step" data-d="-1" aria-label="One less">−</button>
             <input id="qty" type="number" min="1" max="${Math.max(1, Math.min(99, stock))}" value="1" inputmode="numeric" aria-label="Quantity">
             <button type="button" data-action="step" data-d="1" aria-label="One more">+</button>
-          </div>
-          <button class="btn add-btn" data-action="add" data-pid="${p.id}"${hasOptions(p) ? "" : ` data-vid="${buyVariant(p).id}"`} ${stock > 0 ? '' : 'disabled'}>${stock > 0 ? 'Add to cart' : 'Out of stock'}</button>
-          <button class="btn buy-now" data-action="buyNow" data-pid="${p.id}"${hasOptions(p) ? "" : ` data-vid="${buyVariant(p).id}"`} ${stock > 0 ? '' : 'disabled'}>Buy now</button>
+          </div></div>
+        <div class="buy4">
+          <button class="btn b-add" data-action="add" data-pid="${p.id}"${vid} ${stock > 0 ? '' : 'disabled'}>${ICON.bag}${stock > 0 ? 'Add To Cart' : 'Out Of Stock'}</button>
+          <button class="btn b-now" data-action="buyNow" data-pid="${p.id}"${vid} ${stock > 0 ? '' : 'disabled'}>Buy Now</button>
+          ${state.site.whatsapp ? `<a class="btn b-wa" href="https://wa.me/${esc(state.site.whatsapp)}?text=${encodeURIComponent('Hi, I want to order: ' + p.name + ' (' + money(p.price) + ')')}" target="_blank" rel="noopener">${ICON.wa}Order On WhatsApp</a>` : ''}
+          ${tel ? `<a class="btn b-call" href="tel:${esc(tel)}">${ICON.phone}Call For Order</a>` : ''}
         </div>
-        ${state.site.whatsapp ? `<a class="btn ghost wa-order" href="https://wa.me/${esc(state.site.whatsapp)}?text=${encodeURIComponent('Hi, I want to order: ' + p.name + ' (' + money(p.price) + ')')}" target="_blank" rel="noopener">Order on WhatsApp</a>` : ''}
-        ${payBadges() ? `<div class="pdp-pay"><span>Pay with</span>${payBadges()}</div>` : ''}
         ${isBusiness() ? `<p class="small muted">Business pricing: ${ST().wholesale.pct}% off from ${ST().wholesale.minQty} units.</p>` : ''}
         <div class="row-actions">
           <button class="link" data-action="wish" data-pid="${p.id}">${state.wishlist.includes(p.id) ? 'Saved to wishlist' : 'Save to wishlist'}</button>
           <label class="chk"><input type="checkbox" data-action="compare" data-pid="${p.id}" ${state.compare.includes(p.id) ? 'checked' : ''}> Compare</label>
         </div>
+        ${payBadges() ? `<div class="pdp-pay"><span>Pay with</span>${payBadges()}</div>` : ''}
       </div>
     </div>
-    ${(() => { const more = state.products.filter((x) => x.category === p.category && x.id !== p.id).slice(0, wide() ? 5 : 4); return more.length ? `<section class="section"><div class="sec-head"><h2>You may also like</h2><a href="#/shop?cat=${p.category}">View all</a></div>${grid(more, 'five')}</section>` : ''; })()}
-    <section class="section">
-      <h2>Reviews</h2>
+    <div class="ptabs panel" role="tablist"><button type="button" role="tab" data-action="ptab" data-t="desc" aria-selected="true">Description</button><button type="button" role="tab" data-action="ptab" data-t="rev" aria-selected="false">Customer Reviews (${reviews.length})</button></div>
+    <section class="panel ppane" data-pane="desc">
+      <h2>Product Details</h2>
+      <div class="pdesc">${p.description ? p.description.split(/\n+/).map((x) => `<p>${esc(x)}</p>`).join('') : '<p class="muted">Ask us anything about this product on Live chat or WhatsApp.</p>'}</div>
+      <table class="pfacts"><tbody><tr><th>Category</th><td><a href="#/shop?cat=${esc(p.category)}">${esc(catName(p.category))}</a></td></tr>${hasOptions(p) ? `<tr><th>Options</th><td>${p.variants.map((v) => esc(v.label)).join(', ')}</td></tr>` : ''}<tr><th>Delivery</th><td>${ST().zones.map((z) => `${esc(z.zone)}: ${ST().freeAll || !Number(z.fee) ? 'Free' : money(z.fee)}${z.eta ? ', ' + esc(z.eta) : ''}`).join('<br>')}</td></tr></tbody></table>
+    </section>
+    <section class="panel ppane" data-pane="rev" hidden>
+      <h2>Customer Reviews</h2>
       ${reviews.length ? reviews.map((r) => `<article class="review"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p><p class="small muted">${esc(r.author)} · ${esc(r.at)}</p></article>`).join('') : '<p class="muted">No reviews yet. Be the first to write one.</p>'}
       <h3>Write a review</h3>
       <form class="stack" data-form="review" data-pid="${p.id}">
@@ -1025,6 +1136,7 @@
         <p class="small muted">Reviews appear after the owner approves them.</p>
       </form>
     </section>
+    ${more.length ? `<section class="section">${secHead('Related Products', '#/shop?cat=' + p.category, 'View all items')}${rail('rel-' + p.id, more)}</section>` : ''}
     <script type="application/ld+json">${JSON.stringify(schema)}<\/script>`;
   }
 
@@ -1874,11 +1986,24 @@ const home = /^#?\/?(\?.*)?$/.test(here);
     }
     startSlider();
     startStrip();
+    startShelf();
+    startRails();
     renderChat();
     if (document.querySelector('.lp-count[data-end]') && !lpTimer) { lpTick(); lpTimer = setInterval(lpTick, 1000); }
     const lpo = document.getElementById('lp-order'); const lps = document.querySelector('.lp-sticky');
     if (lpo && lps && 'IntersectionObserver' in window) new IntersectionObserver((es) => { lps.hidden = es[0].isIntersecting; }, { rootMargin: '0px 0px -30% 0px' }).observe(lpo);
   }
+
+  // filters: the price labels follow the handles; on a computer every change shows at once
+  document.addEventListener('input', (e) => {
+    const f = e.target.type === 'range' && e.target.closest('#shop-form'); if (!f) return;
+    const a = Number(f.elements.min.value), b = Number(f.elements.max.value), top = Number(f.elements.max.max), lo = Math.min(a, b), hi = Math.max(a, b);
+    f.querySelector('[data-out=min]').textContent = money(lo); f.querySelector('[data-out=max]').textContent = money(hi);
+    const r = f.querySelector('.range'); r.style.setProperty('--lo', (lo / top) * 100 + '%'); r.style.setProperty('--hi', (hi / top) * 100 + '%');
+  });
+  document.addEventListener('change', (e) => { const f = e.target.form; if (f && f.id === 'shop-form' && (e.target.name === 'sort' || window.innerWidth >= 1000)) f.requestSubmit(); });
+  window.addEventListener('scroll', () => { const b = document.getElementById('to-top'); if (b) b.hidden = window.scrollY < 700; }, { passive: true });
+  window.addEventListener('hashchange', () => document.body.classList.remove('filters-open'));
 
   const ACTIONS = {
     'login-by'(el) { loginBy = el.dataset.by; render(); },
@@ -1914,6 +2039,14 @@ const home = /^#?\/?(\?.*)?$/.test(here);
       location.hash = '#/checkout';
     },
     'load-more'() { const y = window.scrollY; homeCount += 10; render(); window.scrollTo({ top: y, behavior: 'instant' }); },
+    shelf(el) { turnShelf(shelfAt + Number(el.dataset.d)); },
+    'shelf-to'(el) { turnShelf(Number(el.dataset.i)); },
+    'shelf-pick'(el) { const i = Number(el.dataset.i); if (i === shelfAt) location.hash = '#/shop?cat=' + shelfCats()[i].slug; else turnShelf(i); },
+    'rail-to'(el) { const b = el.closest('.prail'); if (b && b._go) b._go(Number(el.dataset.i)); },
+    filters() { const f = document.querySelector('.shop-side'); if (f) document.body.classList.toggle('filters-open', f.classList.toggle('open')); },
+    ptab(el) { document.querySelectorAll('.ptabs button').forEach((b) => b.setAttribute('aria-selected', String(b === el))); document.querySelectorAll('.ppane').forEach((x) => { x.hidden = x.dataset.pane !== el.dataset.t; }); },
+    'pdp-turn'(el) { const t = [...document.querySelectorAll('.thumbs button')]; const i = t.findIndex((b) => b.getAttribute('aria-current') === 'true'); const n = t[(i + Number(el.dataset.d) + t.length) % t.length]; if (n) ACTIONS['pdp-photo'](n); },
+    'to-top'() { window.scrollTo({ top: 0, behavior: 'smooth' }); },
     'cat-scroll'(el) { const r = document.querySelector('.cat-row'); if (r) r.scrollBy({ left: Number(el.dataset.d) * r.clientWidth, behavior: 'smooth' }); },
     'open-search'() { const m = document.getElementById('menu'); if (!m) return; m.hidden = false; const q = document.getElementById('q-drawer'); if (q) q.focus(); },
     menu(el) {
@@ -1987,7 +2120,7 @@ const home = /^#?\/?(\?.*)?$/.test(here);
       lpc.qty = Math.max(1, next); lpRefresh();
     },
     'lp-go'() { const o = document.getElementById('lp-order'); if (o) { o.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => { const i = o.querySelector('input[name=name]'); if (i) i.focus({ preventScroll: true }); }, 500); } },
-    'pdp-photo'(el) { const box = document.querySelector('.pdp-img'); if (box) box.innerHTML = photo(el.dataset.src, 'Product photo'); },
+    'pdp-photo'(el) { const box = document.querySelector('.pdp-img'); if (box) box.innerHTML = photo(el.dataset.src, 'Product photo'); document.querySelectorAll('.thumbs button').forEach((b) => b.setAttribute('aria-current', String(b === el))); },
   };
 
   const FORMS = {
@@ -2040,7 +2173,11 @@ const home = /^#?\/?(\?.*)?$/.test(here);
     'shop-filter'(f) {
       const fd = new FormData(f);
       const o = {};
-      ['q', 'cat', 'tag', 'sort'].forEach((k) => { const v = String(fd.get(k) || '').trim(); if (v) o[k] = v; });
+      ['q', 'tag', 'sort'].forEach((k) => { const v = String(fd.get(k) || '').trim(); if (v && v !== 'best') o[k] = v; });
+      ['cat', 'flag'].forEach((k) => { const v = fd.getAll(k).join(','); if (v) o[k] = v; });
+      const [a, b] = [Number(fd.get('min')) || 0, Number(fd.get('max')) || 0]; const r = f.querySelector('[name=max]');
+      if (Math.min(a, b) > 0) o.min = Math.min(a, b); if (r && Math.max(a, b) < Number(r.max)) o.max = Math.max(a, b);
+      document.body.classList.remove('filters-open');
       if (o.q) { track('search', { q: o.q }); save(); }
       location.hash = '#/shop?' + qs(o);
     },
