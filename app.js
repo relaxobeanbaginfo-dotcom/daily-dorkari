@@ -867,12 +867,9 @@
   }
   function shelfText(root, cats, i, dir) {
     const c = cats[i]; const list = state.products.filter((p) => p.category === c.slug);
-    const box = root.querySelector('.sh-text'); const old = box.lastElementChild;
-    const el = document.createElement('div'); el.className = 'sh-line'; el.style.setProperty('--dir', dir);
+    const el = document.createElement('div'); el.className = 'sh-line hi'; el.style.setProperty('--dir', dir);
     el.innerHTML = `<h2>${esc(c.name)}</h2><p class="sh-meta"><b>${money(Math.min(...list.map((p) => p.price)))}</b> থেকে শুরু<i></i>${list.length} item${list.length === 1 ? '' : 's'}</p><a class="btn sh-go" href="#/shop?cat=${esc(c.slug)}">Shop now ${ICON.right}</a>`;
-    [...box.children].forEach((x) => { if (x !== old) x.remove(); });
-    if (old) { old.classList.add('bye'); old.style.setProperty('--dir', dir); old.setAttribute('aria-hidden', 'true'); setTimeout(() => old.remove(), 380); el.classList.add('hi'); }
-    box.appendChild(el);
+    root.querySelector('.sh-text').replaceChildren(el); // the old name leaves at once, so two names never sit on each other
     root.style.setProperty('--now', TINTS[i % TINTS.length]);
   }
   function paintShelf() {
@@ -2185,6 +2182,7 @@
     const note = flash;
     flash = '';
     $('#app').innerHTML = note + html;
+    backButton();
     const bag = $('#bag');
     if (bag && lpMin) bag.innerHTML = '';
     else if (bag) {
@@ -2235,7 +2233,15 @@ const home = /^#?\/?(\?.*)?$/.test(here);
   window.addEventListener('scroll', () => { const b = document.getElementById('to-top'); if (b) b.hidden = window.scrollY < 700; }, { passive: true });
   window.addEventListener('hashchange', () => document.body.classList.remove('filters-open'));
 
+  const goBack = () => { if (NAV.i > 0) history.back(); else location.replace('#/'); }; // opened straight from an ad or a link: home
+  function backButton() {
+    const h = location.hash || '#/';
+    if (/^#?\/?(\?.*)?$/.test(h) || /^#\/(admin|l\/)/.test(h) || onLanding()) return;
+    const b = `<button type="button" class="back-btn" data-action="back">${ICON.left}<span>Back</span></button>`;
+    const row = document.querySelector('#app .shop-top'); if (row) row.insertAdjacentHTML('afterbegin', b); else $('#app').insertAdjacentHTML('afterbegin', `<div class="back-row">${b}</div>`);
+  }
   const ACTIONS = {
+    back() { goBack(); },
     'login-by'(el) { loginBy = el.dataset.by; render(); },
     'pw-toggle'(el) { const i = el.parentElement.querySelector('input'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.textContent = show ? 'Hide' : 'Show'; el.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); },
     'policy-jump'(el) { const t = document.getElementById(el.dataset.to); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
@@ -2413,7 +2419,8 @@ const home = /^#?\/?(\?.*)?$/.test(here);
       if (Math.min(a, b) > 0) o.min = Math.min(a, b); if (r && Math.max(a, b) < Number(r.max)) o.max = Math.max(a, b);
       document.body.classList.remove('filters-open');
       if (o.q) { track('search', { q: o.q }); save(); }
-      location.hash = '#/shop?' + qs(o);
+      const go = '#/shop?' + qs(o); if (location.hash === go) return;
+      if (/^#\/shop/.test(location.hash)) { NAV.swap = true; location.replace(go); } else location.hash = go;
     },
     'cart-coupon'(f) {
       state.cartCoupon = String(new FormData(f).get('coupon') || '').trim().toUpperCase();
@@ -2603,7 +2610,25 @@ const home = /^#?\/?(\?.*)?$/.test(here);
     if (f) updateSummary(f);
     if (f && onLanding() && !lpc.started) { lpc.started = true; const ls = landingLines(); track('begin_checkout', { items: ls.reduce((a, x) => a + x.l.qty, 0), value: ls.reduce((a, x) => a + x.total, 0) }); }
   }));
-  window.addEventListener('hashchange', () => { render(); window.scrollTo({ top: 0, behavior: 'instant' }); }); // pages open at once, without sliding
+  /* Going back (the phone's back button or ours) opens the page the customer came from, at the same place on it.
+     Every page visit has a number; the scroll position is remembered for each visit. */
+  const NAV = { k: '', i: 0, pos: {}, to: 0 };
+  try { NAV.pos = JSON.parse(sessionStorage.getItem('dd-pos') || '{}'); } catch (e) { /* ignore */ }
+  const keepPos = () => { try { const ks = Object.keys(NAV.pos); ks.slice(0, Math.max(0, ks.length - 60)).forEach((k) => delete NAV.pos[k]); sessionStorage.setItem('dd-pos', JSON.stringify(NAV.pos)); } catch (e) { /* ignore */ } };
+  const stamp = (i) => { NAV.k = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); NAV.i = i; try { history.replaceState({ k: NAV.k, i }, ''); } catch (e) { /* ignore */ } };
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  if (history.state && history.state.k) { NAV.k = history.state.k; NAV.i = history.state.i || 0; NAV.to = NAV.pos[NAV.k] || 0; } else stamp(0);
+  window.addEventListener('scroll', () => { if (!NAV.busy) NAV.pos[NAV.k] = Math.round(window.scrollY); }, { passive: true });
+  window.addEventListener('pagehide', keepPos);
+  window.addEventListener('popstate', (e) => {
+    NAV.busy = true; // the page is about to change: do not store its scrolling under the wrong visit
+    if (e.state && e.state.k) { NAV.k = e.state.k; NAV.i = e.state.i || 0; NAV.to = NAV.pos[NAV.k] || 0; } else { stamp(NAV.swap ? NAV.i : NAV.i + 1); NAV.to = 0; }
+    NAV.swap = false; keepPos();
+  });
+  window.addEventListener('hashchange', () => { // pages open at once, without sliding
+    render(); window.scrollTo({ top: NAV.to, behavior: 'instant' });
+    requestAnimationFrame(() => { if (NAV.to) window.scrollTo({ top: NAV.to, behavior: 'instant' }); requestAnimationFrame(() => { NAV.busy = false; }); });
+  });
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; render(); });
   window.addEventListener('appinstalled', () => { deferredInstall = null; render(); });
 
@@ -2635,11 +2660,12 @@ const home = /^#?\/?(\?.*)?$/.test(here);
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
   }
   async function boot() {
+    const came = NAV.to; // back from another site, or a refresh: return to the same place
     captureSource();
     if (BE) {
       // Show the shop at once from what this phone saved last time; refresh from the server in the background.
       const cached = !!state.fromServer && (location.hash || '').indexOf('#/admin') !== 0;
-      if (cached) { render(); bootShown = true; } else skeleton();
+      if (cached) { render(); bootShown = true; if (came) window.scrollTo({ top: came, behavior: 'instant' }); } else skeleton();
       try { serverV = Number(localStorage.getItem('dd-serverv')) || 0; } catch (e) { serverV = 0; }
       if (BE.version) BE.version().then((v) => { serverV = v; try { localStorage.setItem('dd-serverv', String(v)); } catch (e) { /* ignore */ } }).catch(() => {});
       const before = cached ? JSON.stringify([state.products, state.site, state.categories, state.settings, state.landings, state.coupons]) : '';
@@ -2673,7 +2699,7 @@ const home = /^#?\/?(\?.*)?$/.test(here);
         BE.pullShop(state).then((shop) => { if (shop && window.DDSHOP_ADMIN && window.DDSHOP_ADMIN.onShopUpdate) window.DDSHOP_ADMIN.onShopUpdate(); }).catch(() => {});
       });
     }
-    if (!bootShown) render();
+    if (!bootShown) { render(); if (came) window.scrollTo({ top: came, behavior: 'instant' }); }
   }
   let bootShown = false;
   /* First visit only: the page frame with soft grey blocks while the shop data arrives (never the sample products). */

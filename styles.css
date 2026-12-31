@@ -1932,12 +1932,17 @@ h1, h2, h3 { font-family: var(--f-body); letter-spacing: 0; }
 .sh-item.on .sh-base { background: linear-gradient(180deg, #FFE48F, #FFC72C); box-shadow: 0 5px 0 -1px #DDA40F, 0 16px 18px -6px rgba(15,67,73,.32); }
 .sh-info { padding-top: 4px; gap: 8px; }
 .sh-text { position: relative; width: min(236px, 58vw); min-height: 96px; overflow: hidden; display: block; }
-.sh-line { position: absolute; inset: 0; display: grid; justify-items: center; align-content: start; } .sh-line.hi { animation: shin .42s cubic-bezier(.2,.8,.3,1) both; } .sh-line.bye { animation: shout .36s cubic-bezier(.4,0,.7,.4) both; }
-@keyframes shin { from { transform: translateX(calc(var(--dir) * 38px)); opacity: 0; } } @keyframes shout { to { transform: translateX(calc(var(--dir) * -38px)); opacity: 0; } }
+.sh-line { position: absolute; inset: 0; display: grid; justify-items: center; align-content: start; } .sh-line.hi { animation: shin .3s cubic-bezier(.2,.8,.3,1) both; } 
+@keyframes shin { from { transform: translateX(calc(var(--dir) * 22px)); opacity: 0; } }
 .sh-text h2 { font-size: 1.2rem; } .sh-meta { margin: 1px 0 8px; font-size: .82rem; } .sh-meta b { font-size: .95rem; }
 .sh-go { min-height: 38px; padding: 6px 16px; font-size: .84rem; } .sh-nav { width: 42px; height: 42px; background: rgba(255,255,255,.78); border: 1px solid #fff; }
 @media (min-width: 761px) { .shelf { padding: 20px 0 18px; } .sh-stage { --w: 158px; --gap: 196; height: 206px; } .sh-text { width: 300px; min-height: 106px; } .sh-text h2 { font-size: 1.45rem; } .sh-nav { width: 46px; height: 46px; } }
-@media (prefers-reduced-motion: reduce) { .sh-line.hi, .sh-line.bye { animation: none; } .sh-glow { transition: none; } }
+@media (prefers-reduced-motion: reduce) {   .sh-line.hi { animation: none; } .sh-glow { transition: none; } }
 
 /* phones: the area list and the summary */
 .geo-find label { font-weight: 600; } .geo-br { font-size: .86em; }
+
+/* back button on every page after the home page */
+.back-btn { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 40px; padding: 6px 14px 6px 9px; border: 1px solid var(--line); border-radius: 99px; background: #fff; color: var(--navy); font-size: .84rem; font-weight: 600; cursor: pointer; } .back-btn:hover { background: var(--navy); color: #fff; } .back-btn svg { width: 17px; height: 17px; }
+.back-row { padding: 14px 0 0; } .shop-top h1 { flex: 1; } .shop-top { gap: 12px; }
+@media (max-width: 760px) { .shop-top:not(.pdp-top) nav { display: none; } }
