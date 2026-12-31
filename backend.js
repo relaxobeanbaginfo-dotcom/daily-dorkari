@@ -418,6 +418,13 @@
     if (error) return null;
     return data;
   };
+  const hdr = { apikey: cfg.publishableKey, Authorization: 'Bearer ' + cfg.publishableKey };
+  BE.reviewPhoto = async (path, dataUrl) => { // customers may only add photos to the "reviews" folder (v10_review_photos.sql)
+    const blob = await (await fetch(dataUrl)).blob();
+    const r = await viaDoor(cfg.url + '/storage/v1/object/reviews/' + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000' }, hdr), body: blob });
+    if (!r.ok) throw new Error('The photos could not be sent. Try again, or remove them and send your review.');
+  };
+  BE.dropReviewPhotos = async (list) => { const all = []; (list || []).forEach((x) => all.push(x, x.replace(/\.jpg$/, '-s.jpg'))); if (all.length) await sb.storage.from('reviews').remove(all); };
   BE.submit = async (kind, data) => {
     const { error } = await sb.rpc('submit_form', { p_kind: kind, p_data: data });
     if (error) throw new Error(errText(error));

@@ -289,12 +289,13 @@ Sample dining item, dining, 390, 25</textarea></label>
       ? `<p>Business application from ${esc(S().account.businessName)} (${esc(S().account.email)}).</p><button class="btn small" data-a="approve-b2b">Approve business account</button>`
       : '<p class="muted">No business applications waiting.</p>';
     return `<h1>Reviews and B2B</h1>
-      <table><thead><tr><th scope="col">Product</th><th scope="col">Review</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
-      <tbody>${S().reviews.map((r) => {
-        const p = RL.productById(r.productId);
-        return `<tr><td>${esc(p ? p.name : r.productId)}</td><td>${starsText(r.rating)} ${esc(r.text)}<br><span class="small muted">${esc(r.author)} · ${esc(r.at)}</span></td><td>${esc(r.status)}</td>
-          <td>${r.status === 'pending' ? `<button class="btn small" data-a="review" data-id="${r.id}" data-status="approved">Approve</button> <button class="btn ghost small" data-a="review" data-id="${r.id}" data-status="rejected">Reject</button>` : ''}</td></tr>`;
-      }).join('')}</tbody></table>
+      ${S().reviews.length ? `<div class="rv-cards">${[...S().reviews].sort((a, b) => (b.status === 'pending') - (a.status === 'pending')).map((r) => {
+        const p = RL.productById(r.productId); const sh = RL.reviewShots(r);
+        return `<article class="acard rv-card"><p class="rv-top"><span class="stars" aria-label="${r.rating} out of 5">${starsText(r.rating)}</span><span class="rv-st ${esc(r.status)}">${{ pending: 'Waiting', approved: 'On the store', rejected: 'Rejected' }[r.status] || esc(r.status)}</span></p>
+          <p>${esc(r.text)}</p>${sh.length ? `<div class="rv-pics">${sh.map((x, k) => `<button type="button" data-action="rv-photo" data-full="${esc(RL.shotUrl(x))}" aria-label="Open photo ${k + 1}"><img src="${esc(RL.shotUrl(x, true))}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
+          <p class="small muted">${esc(r.author)} · ${esc(r.at)} · ${esc(p ? p.name : r.productId)}</p>
+          ${r.status === 'pending' ? `<p class="rv-act"><button class="btn small" data-a="review" data-id="${r.id}" data-status="approved">Approve</button> <button class="btn ghost small" data-a="review" data-id="${r.id}" data-status="rejected">Reject</button></p>` : ''}</article>`;
+      }).join('')}</div>` : '<p class="muted">No reviews yet.</p>'}
       <h2>Business accounts</h2>${b2b}`;
   }
   const starsText = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
@@ -1272,6 +1273,7 @@ Sample dining item, dining, 390, 25</textarea></label>
       const r = S().reviews.find((x) => x.id === el.dataset.id);
       if (!r) return;
       r.status = el.dataset.status;
+      if (r.status === 'rejected' && RL.BE && RL.BE.dropReviewPhotos) RL.BE.dropReviewPhotos(RL.reviewShots(r)).catch(() => {}); // rejected photos are deleted
       RL.save();
       flashAdmin = `<p class="notice">Review ${esc(r.status)}.</p>`;
       RL.render();

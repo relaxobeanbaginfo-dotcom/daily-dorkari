@@ -218,20 +218,36 @@
   const reviewsFor = (pid) => state.reviews.filter((r) => r.productId === pid && r.status === 'approved');
   const starText = (r) => '★'.repeat(r) + '☆'.repeat(5 - r);
 
-  function addToCart(pid, vid, qty) {
+  /* "ask" = added straight from a product card, so the customer has not chosen a colour yet.
+     The cart and the checkout ask for it, and the order cannot be placed without it. */
+  function addToCart(pid, vid, qty, ask) {
     const p = productById(pid);
-    if (!p) return;
+    if (!p) return false;
     const v = variantOf(p, vid);
-    if (v.stock <= 0) return toast('That option is out of stock.');
-    const line = state.cart.find((l) => l.key === v.id);
+    if (v.stock <= 0) { toast('That option is out of stock.'); return false; }
+    const key = ask ? v.id + '?' : v.id;
+    const line = state.cart.find((l) => l.key === key);
     const want = (line ? line.qty : 0) + qty;
-    if (want > v.stock) return toast(`Only ${v.stock} left in stock.`);
-    if (line) line.qty = want; else state.cart.push({ key: v.id, productId: p.id, variantId: v.id, qty });
+    if (want > v.stock) { toast(`Only ${v.stock} left in stock.`); return false; }
+    if (line) line.qty = want; else state.cart.push(Object.assign({ key, productId: p.id, variantId: v.id, qty }, ask ? { ask: true } : {}));
     track('add_to_cart', { productId: p.id, variantId: v.id, qty });
     save();
-    toast(`${p.name} added to cart`);
-    render();
+
+    return true;
   }
+  const linePick = (x) => (x.p.variants.length > 1 ? `<label class="lvar${x.l.ask ? ' need' : ''}"><span class="sr">Option for ${esc(x.p.name)}</span><select data-lvar="${esc(x.l.key)}">${x.l.ask ? '<option value="" selected disabled>Choose option</option>' : ''}${x.p.variants.map((v) => `<option value="${esc(v.id)}" ${!x.l.ask && v.id === x.v.id ? 'selected' : ''} ${v.stock > 0 ? '' : 'disabled'}>${esc(v.label)}${v.stock > 0 ? '' : ' (out of stock)'}</option>`).join('')}</select></label>` : '');
+  function changeLine(key, vid) {
+    const buy = state.buyNow && state.buyNow.key === key; const line = buy ? state.buyNow : state.cart.find((l) => l.key === key);
+    const v = line && variantOf(productById(line.productId), vid); if (!v) return;
+    const other = !buy && state.cart.find((l) => l !== line && l.key === v.id);
+    const want = line.qty + (other ? other.qty : 0);
+    if (want > v.stock) toast(`Only ${v.stock} left in stock.`);
+    else { line.key = v.id; line.variantId = v.id; line.qty = want; delete line.ask; if (other) state.cart = state.cart.filter((l) => l !== other); save(); }
+    const ul = document.querySelector('.checkout .sum-items'); const f = $('#checkout-form');
+    if (ul && f) { ul.innerHTML = sumItems(cartLines()); updateSummary(f); const b = $('#form-errors'); if (b) b.innerHTML = ''; } else render(); // the typed address stays
+  }
+  document.addEventListener('change', (e) => { if (e.target.dataset && e.target.dataset.lvar) changeLine(e.target.dataset.lvar, e.target.value); });
+  const sumItems = (lines) => lines.map((x) => `<li><span class="sum-pic">${productPic(x.p)}<b>${x.l.qty}</b></span><span class="sum-name">${esc(x.p.name)}${linePick(x)}</span><span class="sum-price">${money(x.total)}</span></li>`).join('');
 
   function cartSubtotal() {
     return state.cart.reduce((a, l) => { const p = productById(l.productId); return a + (p ? unitPrice(p, l.qty) * l.qty : 0); }, 0);
@@ -390,9 +406,11 @@
     if (!/^(\+?880|0)1[3-9]\d{8}$/.test(phone)) errs.push(f.dataset.quick === '1' ? lpT().errPhone : 'Enter a valid Bangladeshi mobile number, for example 01XXXXXXXXX.');
     const division = String(fd.get('division') || ''), district = String(fd.get('district') || ''), upazila = String(fd.get('upazila') || '');
     const quick = f.dataset.quick === '1';
+    const union = quick ? '' : String(fd.get('union') || '').slice(0, 60);
+    const place = union && !address.toLowerCase().includes(union.toLowerCase()) ? `${address}, ${union}` : address;
     const note = String(fd.get('note') || '').trim().slice(0, 300);
     if (o.delivery === 'delivery' && window.BD_GEO && !quick) {
-      if (!division) errs.push('Choose your division.');
+      if (!division) errs.push('Search and choose your union or thana, or pick it from the lists.');
       else if (!district) errs.push('Choose your district.');
       else if (!upazila) errs.push('Choose your upazila or thana.');
     }
@@ -405,6 +423,7 @@
       if (state.orders.some((x) => x.manualPay && x.manualPay.trxId === pay.trxId && x.manualPay.status !== 'rejected')) return paySheetError('That transaction ID is already used on another order. Check the ID, or contact us.');
       manual = { method: MANUAL[o.payment], to: ST().pay[o.payment].number, sender: pay.sender, trxId: pay.trxId, status: 'pending', at: new Date().toISOString() };
     }
+    lines.forEach((x) => { if (x.l.ask) errs.push(`Choose the option (colour) for ${x.p.name}.`); });
     lines.forEach((x) => { if (x.v.stock < x.l.qty) errs.push(`${x.p.name} (${x.v.label}) has only ${x.v.stock} left.`); });
     const t = computeTotals(o);
     t.messages.filter((m) => !m.ok).forEach((m) => errs.push(m.text));
@@ -414,9 +433,9 @@
       if (box) { box.innerHTML = errs.map((e) => `<p>${esc(e)}</p>`).join(''); box.focus(); }
       return;
     }
-    const geo = o.delivery === 'delivery' && !quick ? { division, district, upazila } : {};
-    const fullAddress = o.delivery === 'delivery' ? (quick ? address : [address, upazila, district, division ? division + ' Division' : ''].filter(Boolean).join(', ')) : '';
-    if (!quick) state.lastAddress = o.delivery === 'delivery' ? { division, district, upazila, address } : state.lastAddress;
+    const geo = o.delivery === 'delivery' && !quick ? Object.assign({ division, district, upazila }, union ? { union } : {}) : {};
+    const fullAddress = o.delivery === 'delivery' ? (quick ? address : [place, upazila, district, division ? division + ' Division' : ''].filter(Boolean).join(', ')) : '';
+    if (!quick) state.lastAddress = o.delivery === 'delivery' ? { division, district, upazila, union, address } : state.lastAddress;
     const extra = { note, source: orderSource(), landing: onLanding() ? lpc.slug : null, fb: fbData(), draftSession: FT().drafts ? draftId() : null };
     if (MANUAL[o.payment] && !pay) return openPaySheet(f, o.payment, t.total, phone);
 
@@ -780,11 +799,9 @@
     const wish = state.wishlist.includes(p.id);
     const off = offPct(p);
     const link = `#/product/${p.slug}`;
-    const main = out ? `<a class="btn cta" href="${link}">Read more</a>`
-      : hasOptions(p) ? `<a class="btn cta" href="${link}">${ICON.cart}Choose Option</a>`
-      : `<button class="btn cta" data-action="add" data-pid="${p.id}" data-vid="${pick.id}">${ICON.cart}Add To Cart</button>`;
-    const fast = !big || out ? '' : hasOptions(p) ? `<a class="btn cta fast" href="${link}">${ICON.cart}Buy Now</a>`
-      : `<button class="btn cta fast" data-action="buyNow" data-pid="${p.id}" data-vid="${pick.id}">${ICON.cart}Buy Now</button>`;
+    const ids = `data-pid="${p.id}" data-vid="${pick.id}"${hasOptions(p) ? ' data-ask="1"' : ''}`;
+    const main = out ? `<a class="btn cta" href="${link}">Read more</a>` : `<button class="btn cta" data-action="add" ${ids}>${ICON.cart}Add To Cart</button>`;
+    const fast = out ? '' : `<button class="btn cta fast" data-action="buyNow" ${ids}>Buy Now</button>`;
     return `<article class="card${big ? ' big' : ''}">
       <a class="card-img" href="${link}" aria-label="${esc(p.name)}">${productPic(p)}</a>
       ${out ? '<span class="flag sold">Sold Out</span>' : p.bestSeller ? `<span class="flag hot">${big ? ICON.fire : ''}Best Selling</span>` : ''}
@@ -831,51 +848,91 @@
     });
   }
 
-  /* The category shelf at the top of the home page: one category in front, the others beside it. */
-  let shelfAt = 0; let shelfTimer = null; let shelfHold = 0;
+  /* The category shelf: moves like a real carousel. It follows the finger, keeps its speed when let go,
+     and settles on a category with a soft spring. */
+  const TINTS = ['#8FD3D0', '#FFD45E', '#A9C8F5', '#F6B69B', '#B9DDA0', '#D9BDEB', '#F5A9BE', '#9FD9B8'];
+  const SH = { pos: 0, to: 0, v: 0, raf: 0, timer: 0, hold: 0, shown: -1, last: 0, moved: false };
   const shelfCats = () => state.categories.filter((c) => state.products.some((p) => p.category === c.slug));
   function shelf() {
     const cats = shelfCats();
     if (!cats.length) return '';
-    return `<section class="shelf" aria-roledescription="carousel" aria-label="Shop by category">
-      <div class="sh-stage">${cats.map((c, i) => `<button type="button" class="sh-item" data-action="shelf-pick" data-i="${i}" aria-label="${esc(c.name)}"><span class="sh-pic">${catPic(c, 'accessory', '#0F4349')}</span><span class="sh-base"></span></button>`).join('')}</div>
+    return `<section class="shelf" aria-roledescription="carousel" aria-label="Shop by category"><span class="sh-glow" aria-hidden="true"></span>
+      <div class="sh-stage">${cats.map((c, i) => `<button type="button" class="sh-item" data-action="shelf-pick" data-i="${i}" style="--t:${TINTS[i % TINTS.length]}" aria-label="${esc(c.name)}"><span class="sh-pic"><span class="sh-in">${catPic(c, 'accessory', '#0F4349')}</span></span><span class="sh-base"></span></button>`).join('')}</div>
       <div class="sh-info">
         <button type="button" class="sh-nav" data-action="shelf" data-d="-1" aria-label="Previous category">${ICON.left}</button>
-        <div class="sh-text" aria-live="off"></div>
+        <div class="sh-text"></div>
         <button type="button" class="sh-nav" data-action="shelf" data-d="1" aria-label="Next category">${ICON.right}</button>
       </div>
-      <div class="sh-tabs">${cats.map((c, i) => `<button type="button" data-action="shelf-to" data-i="${i}"><span>${esc(c.name)}</span><small>${state.products.filter((p) => p.category === c.slug).length}</small></button>`).join('')}</div>
     </section>`;
   }
-  function drawShelf() {
+  function shelfText(root, cats, i, dir) {
+    const c = cats[i]; const list = state.products.filter((p) => p.category === c.slug);
+    const box = root.querySelector('.sh-text'); const old = box.lastElementChild;
+    const el = document.createElement('div'); el.className = 'sh-line'; el.style.setProperty('--dir', dir);
+    el.innerHTML = `<h2>${esc(c.name)}</h2><p class="sh-meta"><b>${money(Math.min(...list.map((p) => p.price)))}</b> থেকে শুরু<i></i>${list.length} item${list.length === 1 ? '' : 's'}</p><a class="btn sh-go" href="#/shop?cat=${esc(c.slug)}">Shop now ${ICON.right}</a>`;
+    [...box.children].forEach((x) => { if (x !== old) x.remove(); });
+    if (old) { old.classList.add('bye'); old.style.setProperty('--dir', dir); old.setAttribute('aria-hidden', 'true'); setTimeout(() => old.remove(), 380); el.classList.add('hi'); }
+    box.appendChild(el);
+    root.style.setProperty('--now', TINTS[i % TINTS.length]);
+  }
+  function paintShelf() {
     const root = document.querySelector('.shelf'); if (!root) return;
-    const cats = shelfCats(); const n = cats.length;
-    shelfAt = ((shelfAt % n) + n) % n;
-    root.querySelectorAll('.sh-item').forEach((el, i) => {
-      let d = i - shelfAt; if (d > n / 2) d -= n; if (d < -n / 2) d += n;
-      const a = Math.abs(d);
-      el.style.setProperty('--d', d); el.style.setProperty('--a', a);
-      el.classList.toggle('on', d === 0); el.style.zIndex = 20 - a; el.dataset.far = a > 2 ? '1' : '';
-      el.tabIndex = d === 0 ? 0 : -1;
+    const items = root.querySelectorAll('.sh-item'); const n = items.length; const gap = SH.gap;
+    items.forEach((el, i) => {
+      let d = (((i - SH.pos) % n) + n) % n; if (d > n / 2) d -= n;
+      const a = Math.abs(d); const seen = Math.min(n / 2, 3.1);
+      const x = Math.sign(d) * gap * (a < 1 ? a : 1 + (a - 1) * 0.8);
+      const k = a < 1 ? 1 - 0.27 * a : Math.max(0.42, 0.73 - 0.15 * (a - 1));
+      el.style.transform = `translate3d(${x.toFixed(2)}px,${(-6 * Math.max(0, 1 - a)).toFixed(2)}px,0) rotateY(${(-Math.max(-1.6, Math.min(1.6, d)) * 17).toFixed(2)}deg) scale(${k.toFixed(4)})`;
+      el.style.opacity = n < 3 ? 1 : Math.max(0, Math.min(1, (seen - a) * 2.2)).toFixed(3);
+      el.style.zIndex = String(50 - Math.round(a * 10));
+      el.classList.toggle('on', a < 0.5);
+      el.tabIndex = a < 0.5 ? 0 : -1;
     });
-    const c = cats[shelfAt]; const list = state.products.filter((p) => p.category === c.slug);
-    root.querySelector('.sh-text').innerHTML = `<h2>${esc(c.name)}</h2>${c.nameBn ? `<p class="sh-bn" lang="bn">${esc(c.nameBn)}</p>` : ''}<p class="sh-meta"><b>${money(Math.min(...list.map((p) => p.price)))}</b> থেকে শুরু<i></i>${list.length} item${list.length === 1 ? '' : 's'}</p><a class="btn sh-go" href="#/shop?cat=${esc(c.slug)}">Shop now ${ICON.right}</a>`;
-    const tabs = root.querySelector('.sh-tabs');
-    [...tabs.children].forEach((b, i) => b.setAttribute('aria-current', String(i === shelfAt)));
-    const on = tabs.children[shelfAt];
-    tabs.scrollTo({ left: on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
+    const now = ((Math.round(SH.pos) % n) + n) % n;
+    if (now !== SH.shown) { shelfText(root, shelfCats(), now, SH.to >= SH.pos ? 1 : -1); SH.shown = now; }
+  }
+  function runShelf(t) {
+    const dt = Math.min(0.032, SH.last ? (t - SH.last) / 1000 : 0.016); SH.last = t;
+    if (!SH.drag) { // a damped spring towards the chosen category
+      SH.v += ((SH.to - SH.pos) * 95 - SH.v * 17) * dt; SH.pos += SH.v * dt;
+      if (Math.abs(SH.to - SH.pos) < 0.0006 && Math.abs(SH.v) < 0.004) { SH.pos = SH.to; SH.v = 0; paintShelf(); SH.raf = 0; SH.last = 0; return; }
+    }
+    paintShelf(); SH.raf = requestAnimationFrame(runShelf);
+  }
+  const calmMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function goShelf(to, auto) {
+    if (!auto) SH.hold = Date.now() + 7000;
+    SH.to = to; if (calmMotion()) { SH.pos = to; SH.v = 0; paintShelf(); return; }
+    if (!SH.raf) { SH.last = 0; SH.raf = requestAnimationFrame(runShelf); }
   }
   function startShelf() {
-    clearInterval(shelfTimer);
+    clearInterval(SH.timer); cancelAnimationFrame(SH.raf); SH.raf = 0; SH.shown = -1; SH.drag = null;
     const root = document.querySelector('.shelf'); if (!root) return;
-    drawShelf();
-    const stage = root.querySelector('.sh-stage'); let x0 = null;
-    stage.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
-    stage.addEventListener('touchend', (e) => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 36) turnShelf(shelfAt + (dx < 0 ? 1 : -1)); });
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    shelfTimer = setInterval(() => { if (document.hidden || Date.now() < shelfHold || root.matches(':hover') || root.contains(document.activeElement) || root.getBoundingClientRect().bottom < 120) return; shelfAt++; drawShelf(); }, 3600);
+    const stage = root.querySelector('.sh-stage'); const n = stage.children.length;
+    const size = () => { SH.gap = parseFloat(getComputedStyle(stage).getPropertyValue('--gap')) || 150; };
+    size(); SH.pos = SH.to = Math.round(SH.to); SH.v = 0; paintShelf();
+    if (window.ResizeObserver) new ResizeObserver(() => { if (stage.isConnected) { size(); paintShelf(); } }).observe(stage);
+    if (n < 2) return;
+    stage.addEventListener('pointerdown', (e) => { if (e.button) return; SH.moved = false; SH.start = { x: e.clientX, y: e.clientY, pos: SH.pos, id: e.pointerId }; SH.trail = [[e.timeStamp, e.clientX]]; });
+    stage.addEventListener('pointermove', (e) => {
+      const s0 = SH.start; if (!s0 || e.pointerId !== s0.id) return;
+      const dx = e.clientX - s0.x;
+      if (!SH.drag) { if (Math.abs(dx) < 6) return; SH.drag = true; SH.moved = true; try { stage.setPointerCapture(e.pointerId); } catch (x) { /* fine */ } stage.classList.add('grab'); if (!SH.raf) { SH.last = 0; SH.raf = requestAnimationFrame(runShelf); } }
+      SH.pos = s0.pos - dx / SH.gap; SH.to = SH.pos; SH.trail.push([e.timeStamp, e.clientX]); if (SH.trail.length > 6) SH.trail.shift();
+    });
+    const drop = (e) => {
+      if (!SH.start) return; SH.start = null; if (!SH.drag) return;
+      SH.drag = null; stage.classList.remove('grab');
+      const [t0, x0] = SH.trail[0]; const dt = Math.max(1, e.timeStamp - t0); const speed = -((SH.trail[SH.trail.length - 1][1] - x0) / dt) * 1000 / SH.gap;
+      SH.v = Math.max(-9, Math.min(9, speed)); goShelf(Math.round(SH.pos + SH.v * 0.16));
+    };
+    stage.addEventListener('pointerup', drop); stage.addEventListener('pointercancel', drop);
+    stage.addEventListener('click', (e) => { if (SH.moved) { e.preventDefault(); e.stopPropagation(); SH.moved = false; } }, true);
+    stage.addEventListener('dragstart', (e) => e.preventDefault());
+    if (calmMotion()) return;
+    SH.timer = setInterval(() => { const b = root.getBoundingClientRect(); if (document.hidden || SH.drag || Date.now() < SH.hold || (root.matches(':hover') && matchMedia('(hover: hover)').matches) || b.bottom < 80 || b.top > window.innerHeight - 60) return; goShelf(Math.round(SH.to) + 1, true); }, 2800);
   }
-  function turnShelf(i) { shelfHold = Date.now() + 9000; shelfAt = i; drawShelf(); }
 
   const grid = (list, cls) => `<div class="grid ${cls || ''}">${list.map(card).join('')}</div>`;
   const rowItem = (p) => `<div class="row-item">
@@ -951,7 +1008,7 @@
   let homeCount = 10;
   function reviewCard(r) {
     const head = r.source === 'Facebook' ? `<p class="rec">${ICON.thumb} Recommends on Facebook</p>` : `<p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p>`;
-    return `<figure class="quote">${head}<p>${esc(r.text)}</p><footer>${esc(r.author)}</footer></figure>`;
+    return `<figure class="quote">${head}<p>${esc(r.text)}</p>${reviewPics(r)}<footer>${esc(r.author)}</footer></figure>`;
   }
   const secHead = (t, href, more) => `<div class="sec-head"><h2>${esc(t)}</h2><a href="${href}">${more}${ICON.arrow}</a></div>`;
   function home() {
@@ -967,8 +1024,7 @@
     const promos = ['bath', 'home'].map((s) => withItems.find((c) => c.slug === s)).filter(Boolean);
     const deals = state.products.filter((p) => offPct(p));
     const all = show.all ? state.products.slice().reverse() : [];
-    return `${show.categories ? shelf() : ''}
-    <div class="hero"><section class="slider" aria-roledescription="carousel" aria-label="Offers">
+    return `<div class="hero"><section class="slider" aria-roledescription="carousel" aria-label="Offers">
       ${SLIDES.map((sl, k) => { const tc = sl.image ? { fg: '#FBF6F0', ac: '#FFC72C' } : textOn(sl.bg); return `<div class="slide${sl.image ? ' has-photo' : ''}" style="--bg:${esc(sl.bg)};--fg:${tc.fg};--ac:${tc.ac}${sl.image ? `;background-image:url('${esc(sl.image)}')` : ''}" role="group" aria-roledescription="slide" aria-label="${k + 1} of ${SLIDES.length}">
         <div class="slide-copy">
           ${sl.kicker ? `<p class="slide-kicker">${esc(sl.kicker)}</p>` : ''}
@@ -984,6 +1040,8 @@
     </section>
       <div class="promos">${promos.map((c) => `<a href="#/shop?cat=${c.slug}"><span><strong>${esc(c.name)}</strong><small>${from(c.slug)}</small></span>${c.image ? photo(c.image, '') : ''}</a>`).join('')}</div>
     </div>
+
+    ${show.categories ? shelf() : ''}
 
     ${show.best && picks.length ? `<section class="section top-sell">
       <h2 class="sec-mid">Top Selling Products</h2>
@@ -1049,7 +1107,7 @@
     <div class="shop">
       <form class="shop-side" id="shop-form" data-form="shop-filter">
         <div class="side-top"><strong>Filters</strong><button type="button" class="link" data-action="filters">✕ Close</button></div>
-        ${tag ? `<input type="hidden" name="tag" value="${esc(tag)}">` : ''}${q ? `<input type="hidden" name="q" value="${esc(q)}">` : ''}
+        ${tag ? `<input type="hidden" name="tag" value="${esc(tag)}">` : ''}
         <details open><summary>Price range</summary>
           <div class="range" style="--lo:${(lo / top) * 100}%;--hi:${(hi / top) * 100}%"><p><output data-out="min">${money(lo)}</output><output data-out="max">${money(hi)}</output></p>
             <div class="range-bar"><input type="range" name="min" min="0" max="${top}" step="10" value="${lo}" aria-label="Lowest price"><input type="range" name="max" min="0" max="${top}" step="10" value="${hi}" aria-label="Highest price"></div></div></details>
@@ -1058,13 +1116,77 @@
         <div class="side-go">${active ? `<a class="btn ghost" href="#/shop${q ? '?' + qs({ q }) : ''}">Clear all</a>` : ''}<button class="btn side-show">Show results</button></div>
       </form>
       <div class="shop-main">
-        <div class="shop-bar"><button type="button" class="btn ghost filt" data-action="filters">${ICON.filter}Filters${active ? ` (${active})` : ''}</button>
+        <div class="shop-bar${q ? ' find' : ''}"><button type="button" class="btn ghost filt" data-action="filters">${ICON.filter}Filters${active ? ` (${active})` : ''}</button>
           <label><span>Sort by:</span><select name="sort" form="shop-form">${[['best', 'Default sorting'], ['price-asc', 'Price: low to high'], ['price-desc', 'Price: high to low'], ['rating', 'Top rated']].map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-          <p>${list.length} item${list.length === 1 ? '' : 's'}</p></div>
+          <p>${list.length} item${list.length === 1 ? '' : 's'}</p>
+          <span class="bar-q"><input name="q" type="search" form="shop-form" value="${esc(q)}" placeholder="Search products" aria-label="Search products" autocomplete="off"><button type="button" data-action="bar-search" aria-label="Search">${ICON.search}</button></span></div>
         ${items.length ? grid(items, 'four') : !state.products.length ? '<p class="empty">New products are coming soon. Use Live chat to ask about anything.</p>' : `<p class="empty">No products match${q ? ` “${esc(q)}”` : ' these filters'}. Try another word or <a href="#/shop">browse all products</a>.</p>`}
         ${pages > 1 ? `<nav class="pager" aria-label="Pages">${cur > 1 ? `<a href="${link({ page: cur - 1 })}">Previous</a>` : ''}<span>Page ${cur} of ${pages}</span>${cur < pages ? `<a href="${link({ page: cur + 1 })}">Next</a>` : ''}</nav>` : ''}
       </div>
     </div>`;
+  }
+
+  const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"/></svg>';
+  /* One row for each star: tap a row to rate; the bar shows what share of customers gave it. */
+  function ratingRows(reviews) {
+    const n = reviews.length; const c = (k) => reviews.filter((r) => Math.round(r.rating) === k).length;
+    const raw = [5, 4, 3, 2, 1].map((k) => ({ k, c: c(k), x: n ? (c(k) / n) * 100 : 0 })); raw.forEach((r) => { r.p = Math.floor(r.x); });
+    let miss = n ? 100 - raw.reduce((a, r) => a + r.p, 0) : 0; [...raw].sort((a, b) => (b.x - b.p) - (a.x - a.p)).forEach((r) => { if (miss > 0 && r.c) { r.p++; miss--; } }); // the rows always add up to 100%
+    return `<fieldset class="rate rate-rows"><legend>Tap a row to give your rating</legend>${raw.map((r) => `<label class="rrow"><input type="radio" name="rating" value="${r.k}"><span class="rr-stars" aria-hidden="true">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= r.k ? 'f' : ''}">${STAR}</i>`).join('')}</span><span class="rr-bar" aria-hidden="true"><i style="width:${r.p}%"></i></span><b>${r.p}%</b><span class="sr">${r.k} star${r.k === 1 ? '' : 's'}, given by ${r.c} customer${r.c === 1 ? '' : 's'}</span></label>`).join('')}<output class="rate-say" hidden></output></fieldset>`;
+  }
+
+  /* ---------- review photos: up to 3, made small on the customer's phone, shown after the owner approves ---------- */
+  const RV_MAX = 3, RV_PATH = /^[0-9a-z]{12,40}\/[1-3]\.jpg$/;
+  const reviewShots = (r) => (Array.isArray(r.photos) ? r.photos : []).filter((x) => typeof x === 'string' && (RV_PATH.test(x) || (!BE && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x)))).slice(0, RV_MAX);
+  const shotUrl = (x, small) => (/^data:/.test(x) ? x : ('/db/storage/v1/object/public/reviews/' + (small ? x.replace(/\.jpg$/, '-s.jpg') : x)));
+  const reviewPics = (r) => { const l = reviewShots(r); return l.length ? `<div class="rv-pics">${l.map((x, i) => `<button type="button" data-action="rv-photo" data-full="${esc(shotUrl(x))}" aria-label="Open photo ${i + 1} from ${esc(r.author)}"><img src="${esc(shotUrl(x, true))}" alt="" loading="lazy" decoding="async"></button>`).join('')}</div>` : ''; };
+  const canPhoto = () => !BE || serverV >= 10;
+  let rvPhotos = [];
+  const rvPicker = () => (canPhoto() ? `<div class="rv-add"><span class="rv-lab">Add photos <span class="muted">(optional, up to ${RV_MAX})</span></span><div class="rv-prev"></div></div>` : '');
+  function drawRvPhotos(f) {
+    const box = f && f.querySelector('.rv-prev'); if (!box) return;
+    box.innerHTML = rvPhotos.map((x, i) => `<span class="rv-one"><img src="${x.small}" alt="Your photo ${i + 1}"><button type="button" data-action="rv-drop" data-i="${i}" aria-label="Remove photo ${i + 1}">×</button></span>`).join('')
+      + (rvPhotos.length < RV_MAX ? `<label class="rv-plus"><input type="file" accept="image/*" multiple data-rv-files aria-label="Add photos to your review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.6-2.4h6.8L17 8h3v11H4z M12 16.4a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span>Add</span></label>` : '');
+  }
+  const shrink = (img, max, q) => { const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
+  async function addRvPhotos(input) {
+    const f = input.closest('form'); const files = [...input.files]; let bad = 0;
+    if (rvPhotos.length + files.length > RV_MAX) toast(`You can add up to ${RV_MAX} photos.`);
+    for (const file of files) {
+      if (rvPhotos.length >= RV_MAX) break;
+      const u = URL.createObjectURL(file);
+      try { const im = new Image(); im.src = u; await im.decode(); let big = shrink(im, 1200, 0.8); if (big.length > 680000) big = shrink(im, 1000, 0.6); rvPhotos.push({ big, small: shrink(im, 240, 0.78) }); } catch (e) { bad++; } finally { URL.revokeObjectURL(u); }
+    }
+    if (bad) toast('This photo could not be opened. Please use a JPG or PNG photo.');
+    drawRvPhotos(f);
+  }
+  async function sendRvPhotos() {
+    if (!rvPhotos.length || !canPhoto()) return [];
+    if (!BE) return rvPhotos.map((x) => x.big);
+    const a = new Uint8Array(10); crypto.getRandomValues(a); const id = Date.now().toString(36) + [...a].map((n) => (n % 36).toString(36)).join('');
+    const out = [];
+    for (let i = 0; i < rvPhotos.length; i++) { const n = `${id}/${i + 1}`; await Promise.all([BE.reviewPhoto(n + '.jpg', rvPhotos[i].big), BE.reviewPhoto(n + '-s.jpg', rvPhotos[i].small)]); out.push(n + '.jpg'); }
+    return out;
+  }
+  /* photo viewer */
+  let lb = null;
+  function openPhotos(list, el) {
+    closePhotos(); const d = document.createElement('div'); d.id = 'lightbox'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', 'Review photo');
+    d.innerHTML = `<div class="lb-bg" data-action="lb-close"></div><img alt="Customer photo"><button type="button" class="lb-x" data-action="lb-close" aria-label="Close">×</button>${list.length > 1 ? '<button type="button" class="lb-n p" data-action="lb-go" data-d="-1" aria-label="Previous photo">‹</button><button type="button" class="lb-n n" data-action="lb-go" data-d="1" aria-label="Next photo">›</button><span class="lb-c"></span>' : ''}`;
+    document.body.appendChild(d); document.body.classList.add('lb-on'); lb = { l: list.map((b) => b.dataset.full), i: 0, from: el }; showPhoto(list.indexOf(el)); d.querySelector('.lb-x').focus();
+    let x0 = null; d.addEventListener('touchstart', (e) => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true }); d.addEventListener('touchend', (e) => { if (x0 === null || !lb) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 45) showPhoto(lb.i + (dx < 0 ? 1 : -1)); });
+  }
+  function showPhoto(i) { const d = document.getElementById('lightbox'); if (!d || !lb) return; lb.i = (i + lb.l.length) % lb.l.length; d.querySelector('img').src = lb.l[lb.i]; const c = d.querySelector('.lb-c'); if (c) c.textContent = `${lb.i + 1} / ${lb.l.length}`; }
+  function closePhotos() { const d = document.getElementById('lightbox'); if (d) d.remove(); document.body.classList.remove('lb-on'); if (lb && lb.from && lb.from.isConnected) lb.from.focus(); lb = null; }
+  window.addEventListener('hashchange', closePhotos);
+  document.addEventListener('keydown', (e) => { if (!lb) return; if (e.key === 'Escape') closePhotos(); else if (e.key === 'ArrowLeft') showPhoto(lb.i - 1); else if (e.key === 'ArrowRight') showPhoto(lb.i + 1); else if (e.key === 'Tab') { const b = [...document.querySelectorAll('#lightbox button')]; const k = b.indexOf(document.activeElement); e.preventDefault(); b[(k + (e.shiftKey ? -1 : 1) + b.length) % b.length].focus(); } });
+  document.addEventListener('change', (e) => { if (e.target.matches && e.target.matches('[data-rv-files]')) addRvPhotos(e.target); });
+
+  async function sendReview(rv) {
+    if (BE) await BE.submit('review', rv); else { state.reviews.push(rv); fireWebhook('review.created', { productId: rv.productId }); save(); }
+    rvPhotos = []; const y = window.scrollY; flash = ''; render(); window.scrollTo(0, y);
+    const tab = document.querySelector('.ptabs [data-t="rev"]'); if (tab) ACTIONS.ptab(tab);
+    const box = document.querySelector('[data-form="review"]'); if (box) { box.insertAdjacentHTML('afterbegin', '<p class="notice" role="status">Thanks. Your review will show after the owner approves it.</p>'); box.scrollIntoView({ block: 'nearest' }); }
   }
 
   let pickedVid = '';
@@ -1090,7 +1212,7 @@
     <div class="pdp panel">
       <div class="pdp-media${shots.length > 1 ? ' has-thumbs' : ''}">
         ${shots.length > 1 ? `<div class="thumbs">${shots.map((src, k) => `<button type="button" data-action="pdp-photo" data-src="${esc(src)}" aria-label="Photo ${k + 1}" aria-current="${k === 0}">${photo(src, p.name + ' photo ' + (k + 1))}</button>`).join('')}</div>` : ''}
-        <div class="pdp-shot"><div class="pdp-img">${productPic(p)}</div>${shots.length > 1 ? `<button type="button" class="shot-nav prev" data-action="pdp-turn" data-d="-1" aria-label="Previous photo">${ICON.left}</button><button type="button" class="shot-nav next" data-action="pdp-turn" data-d="1" aria-label="Next photo">${ICON.right}</button>` : ''}</div>
+        <div class="pdp-shot"><div class="pdp-img">${productPic(p).replace('loading="lazy"', 'loading="eager" fetchpriority="high"')}</div>${shots.length > 1 ? `<button type="button" class="shot-nav prev" data-action="pdp-turn" data-d="-1" aria-label="Previous photo">${ICON.left}</button><button type="button" class="shot-nav next" data-action="pdp-turn" data-d="1" aria-label="Next photo">${ICON.right}</button>` : ''}</div>
       </div>
       <div class="pdp-info">
         <h1>${esc(p.name)}</h1>
@@ -1126,15 +1248,18 @@
     </section>
     <section class="panel ppane" data-pane="rev" hidden>
       <h2>Customer Reviews</h2>
-      ${reviews.length ? reviews.map((r) => `<article class="review"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p><p class="small muted">${esc(r.author)} · ${esc(r.at)}</p></article>`).join('') : '<p class="muted">No reviews yet. Be the first to write one.</p>'}
-      <h3>Write a review</h3>
-      <form class="stack" data-form="review" data-pid="${p.id}">
-        <label>Your name <input name="author" required autocomplete="name"></label>
-        <label>Rating <select name="rating">${[5, 4, 3, 2, 1].map((n) => `<option value="${n}">${n} star${n === 1 ? '' : 's'}</option>`).join('')}</select></label>
-        <label>Review <textarea name="text" rows="3" required></textarea></label>
-        <button class="btn small">Submit review</button>
-        <p class="small muted">Reviews appear after the owner approves them.</p>
-      </form>
+      <div class="rv-two">
+        <form class="stack rv-form" data-form="review" data-pid="${p.id}">
+          ${reviews.length ? `<p class="rv-avg"><b>${(reviews.reduce((a, r) => a + r.rating, 0) / reviews.length).toFixed(1)}</b> out of 5 <span class="muted">from ${reviews.length} review${reviews.length === 1 ? '' : 's'}</span></p>` : '<p class="rv-avg muted">No reviews yet. Be the first to rate it.</p>'}
+          ${ratingRows(reviews)}
+          <label>Your name <input name="author" required autocomplete="name"></label>
+          <label>Your review <textarea name="text" rows="3" required></textarea></label>
+          ${rvPicker()}
+          <button class="btn">Submit review</button>
+          <p class="small muted">Reviews appear after the owner approves them.</p>
+        </form>
+        ${reviews.length ? `<div class="rv-list">${reviews.map((r) => `<article class="review"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p>${reviewPics(r)}<p class="small muted">${esc(r.author)} · ${esc(r.at)}</p></article>`).join('')}</div>` : ''}
+      </div>
     </section>
     ${more.length ? `<section class="section">${secHead('Related Products', '#/shop?cat=' + p.category, 'View all items')}${rail('rel-' + p.id, more)}</section>` : ''}
     <script type="application/ld+json">${JSON.stringify(schema)}<\/script>`;
@@ -1175,11 +1300,11 @@
           <div class="citem-body">
             <div class="citem-top">
               <a class="citem-name" href="#/product/${x.p.slug}">${esc(x.p.name)}</a>
-              <button class="citem-del" data-action="remove" data-key="${x.v.id}" aria-label="Remove ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              <button class="citem-del" data-action="remove" data-key="${esc(x.l.key)}" aria-label="Remove ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             </div>
-            <p class="citem-meta">${x.v.label !== 'Standard' ? `<span class="citem-var">${x.v.hex ? `<i style="background:${esc(x.v.hex)}"></i>` : ''}${esc(x.v.label)}</span>` : ''}${x.unit < x.p.price ? '<span class="citem-tag">Business price</span>' : ''}${max <= 5 ? `<span class="citem-low">Only ${max} left</span>` : ''}</p>
+            <p class="citem-meta">${x.p.variants.length > 1 ? linePick(x) : x.v.label !== 'Standard' ? `<span class="citem-var">${esc(x.v.label)}</span>` : ''}${x.unit < x.p.price ? '<span class="citem-tag">Business price</span>' : ''}${max <= 5 ? `<span class="citem-low">Only ${max} left</span>` : ''}</p>
             <div class="citem-bottom">
-              <div class="cqty" role="group" aria-label="Quantity"><button data-action="qty" data-key="${x.v.id}" data-d="-1" aria-label="One less">−</button><span>${x.l.qty}</span><button data-action="qty" data-key="${x.v.id}" data-d="1" aria-label="One more" ${x.l.qty >= max ? 'disabled' : ''}>+</button></div>
+              <div class="cqty" role="group" aria-label="Quantity"><button data-action="qty" data-key="${esc(x.l.key)}" data-d="-1" aria-label="One less">−</button><span>${x.l.qty}</span><button data-action="qty" data-key="${esc(x.l.key)}" data-d="1" aria-label="One more" ${x.l.qty >= max ? 'disabled' : ''}>+</button></div>
               <div class="citem-price"><strong>${money(x.total)}</strong>${x.l.qty > 1 ? `<small>${money(x.unit)} each</small>` : x.p.compareAt ? `<small><s>${money(x.p.compareAt)}</s></small>` : ''}</div>
             </div>
           </div>
@@ -1212,6 +1337,90 @@
     return '<option value="">Choose upazila or thana</option>'
       + (d.city ? `<optgroup label="${esc(dist)} city (thana)">${d.city.map((t) => opt(t, t)).join('')}</optgroup>` : '')
       + `<optgroup label="Upazilas">${d.up.map(([en, bn]) => opt(en, `${en} · ${bn}`)).join('')}</optgroup>`;
+  }
+  /* Area search: type a district, upazila, thana or a well-known area, in English or Bangla. */
+  const GEO_AKA = { // other spellings and names people use
+    Chattogram: 'chittagong ctg', Barishal: 'barisal', Cumilla: 'comilla', Jashore: 'jessore', Bogura: 'bogra', "Cox's Bazar": 'coxsbazar cox bazar', Brahmanbaria: 'b baria', Chapainababganj: 'chapainawabganj nawabganj chapai', Jhenaidah: 'jhenidah', Netrakona: 'netrokona', Moulvibazar: 'maulvibazar', Khagrachhari: 'khagrachari', Lakshmipur: 'laxmipur', Narayanganj: 'narayangonj', Munshiganj: 'bikrampur',
+  };
+  // Bangla names for the city thanas, so people can search in Bangla too.
+  const THANA_BN = { Adabor: 'আদাবর', Badda: 'বাড্ডা', Banani: 'বনানী', Bangshal: 'বংশাল', Bhashantek: 'ভাষানটেক', 'Bimanbandar (Airport)': 'বিমানবন্দর', Cantonment: 'ক্যান্টনমেন্ট', Chawkbazar: 'চকবাজার', Dakshinkhan: 'দক্ষিণখান', 'Darus Salam': 'দারুস সালাম', Demra: 'ডেমরা', Dhanmondi: 'ধানমন্ডি', Gendaria: 'গেন্ডারিয়া', Gulshan: 'গুলশান', Hatirjheel: 'হাতিরঝিল', Hazaribagh: 'হাজারীবাগ', Jatrabari: 'যাত্রাবাড়ী', Kadamtali: 'কদমতলী', Kafrul: 'কাফরুল', Kalabagan: 'কলাবাগান', Kamrangirchar: 'কামরাঙ্গীরচর', Khilgaon: 'খিলগাঁও', Khilkhet: 'খিলক্ষেত', Kotwali: 'কোতোয়ালী', Lalbagh: 'লালবাগ', Mirpur: 'মিরপুর', Mohammadpur: 'মোহাম্মদপুর', Motijheel: 'মতিঝিল', Mugda: 'মুগদা', 'New Market': 'নিউ মার্কেট', Pallabi: 'পল্লবী', Paltan: 'পল্টন', Ramna: 'রমনা', Rampura: 'রামপুরা', Rupnagar: 'রূপনগর', Sabujbagh: 'সবুজবাগ', 'Shah Ali': 'শাহ আলী', Shahbagh: 'শাহবাগ', Shahjahanpur: 'শাহজাহানপুর', 'Sher-e-Bangla Nagar': 'শেরেবাংলা নগর', Shyampur: 'শ্যামপুর', Sutrapur: 'সূত্রাপুর', Tejgaon: 'তেজগাঁও', 'Tejgaon Industrial Area': 'তেজগাঁও শিল্পাঞ্চল', Turag: 'তুরাগ', 'Uttara East': 'উত্তরা পূর্ব', 'Uttara West': 'উত্তরা পশ্চিম', Uttarkhan: 'উত্তরখান', Vatara: 'ভাটারা', Wari: 'ওয়ারী', 'Akbar Shah': 'আকবর শাহ', Bakalia: 'বাকলিয়া', Bandar: 'বন্দর', Bayazid: 'বায়েজিদ', Chandgaon: 'চান্দগাঁও', 'Double Mooring': 'ডবলমুরিং', EPZ: 'ইপিজেড', Halishahar: 'হালিশহর', Karnaphuli: 'কর্ণফুলী', Khulshi: 'খুলশী', Pahartali: 'পাহাড়তলী', Panchlaish: 'পাঁচলাইশ', Patenga: 'পতেঙ্গা', Sadarghat: 'সদরঘাট', 'Khulna Sadar': 'খুলনা সদর', Sonadanga: 'সোনাডাঙ্গা', Khalishpur: 'খালিশপুর', Daulatpur: 'দৌলতপুর', 'Khan Jahan Ali': 'খানজাহান আলী', Labanchara: 'লবণচরা', Harintana: 'হরিণটানা', Aranghata: 'আড়ংঘাটা', Boalia: 'বোয়ালিয়া', Rajpara: 'রাজপাড়া', Motihar: 'মতিহার', 'Shah Makhdum': 'শাহ মখদুম' };
+  let geoList = null; let geoHasAreas = false;
+  const geoFold = (t) => String(t || '').normalize('NFC').toLowerCase().replace(/\u09af\u09bc/g, 'য়').replace(/ণ/g, 'ন').replace(/ী/g, 'ি').replace(/ূ/g, 'ু').replace(/[শষ]/g, 'স').replace(/য(?!\u09bc)/g, 'জ').replace(/[ড়ঢ়]|[ডঢ]\u09bc/g, 'র').replace(/[ঁ\u09bc]/g, '').replace(/[^a-z0-9\u0980-\u09ff]+/g, '').replace(/ph/g, 'f').replace(/([bcdgjkpst])h/g, '$1').replace(/ee|ii|y/g, 'i').replace(/oo|ou|u/g, 'o').replace(/aa/g, 'a').replace(/w|v/g, 'b').replace(/z/g, 'j').replace(/(.)\1+/g, '$1');
+  /* Unions and local areas (bd-areas.js, about 5,200 places) load the first time someone uses the search. */
+  let areasLoading = null;
+  function loadAreas() {
+    if (window.BD_AREAS) return Promise.resolve();
+    if (!areasLoading) areasLoading = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/bd-areas.js?v=7'; sc.onload = res; sc.onerror = () => { areasLoading = null; sc.remove(); rej(new Error('areas')); }; document.head.appendChild(sc); });
+    return areasLoading;
+  }
+  function geoIndex() {
+    if (geoList && geoHasAreas === !!window.BD_AREAS) return geoList;
+    geoHasAreas = !!window.BD_AREAS;
+    geoList = [];
+    const key = (k) => [String(k).toLowerCase(), geoFold(k)];
+    Object.keys(GEO()).forEach((div) => Object.keys(GEO()[div].d).forEach((dist) => {
+      const d = GEO()[div].d[dist]; const aka = GEO_AKA[dist] || ''; const farD = geoFold(dist + aka) + '|' + geoFold(d.bn);
+      const put = (up, ubn, kind, area, abn) => geoList.push({ div, dist, up, ubn: ubn || '', area: area || '', bn: (area ? abn : up ? ubn : d.bn) || '', kind, show: area || up || dist, dbn: d.bn,
+        keys: [area || up || dist, area ? abn : up ? ubn : d.bn].concat(up ? [] : aka.split(' ')).filter(Boolean).map(key), upk: up ? [up, ubn].filter(Boolean).map(key) : [], far: farD + '|' + geoFold(up) + '|' + geoFold(ubn) });
+      const inside = (up, ubn) => String((window.BD_AREAS || {})[dist + '|' + up] || '').split(';').filter(Boolean).forEach((x) => {
+        const k = x[0] === '*' ? 'Area' : x[0] === '+' ? 'Post' : 'Union'; const [en, bn] = (k === 'Union' ? x : x.slice(1)).split('='); put(up, ubn, k, en, bn);
+      });
+      put('', '', 'District');
+      (d.city || []).forEach((t) => { put(t, THANA_BN[t] || '', 'Thana'); inside(t, THANA_BN[t] || ''); });
+      d.up.forEach(([en, bn]) => { put(en, bn, 'Upazila'); inside(en, bn); });
+    }));
+    return geoList;
+  }
+  const KIND_UP = { District: 3, Thana: 2.5, Upazila: 2.5, Area: 1.5, Union: 1, Post: 0 };
+  function geoSearch(q) {
+    const raw = String(q || '').trim().toLowerCase().replace(/\s+/g, ' '); const words = raw.split(/[\s,]+/).filter(Boolean).map(geoFold).filter(Boolean); const fq = geoFold(raw);
+    if (!fq) return [];
+    const one = (keys) => { let b = 0; keys.forEach(([k, f]) => { b = Math.max(b, k === raw ? 100 : k.startsWith(raw) ? 90 : f === fq ? 85 : f.startsWith(fq) ? 75 : raw.length > 1 && k.includes(' ' + raw) ? 65 : fq.length > 2 && f.includes(fq) ? 55 : 0); }); return b; };
+    const score = (r) => {
+      let best = one(r.keys);
+      if (!best && words.length > 1 && words.every((w) => r.far.includes(w) || r.keys.some(([, f]) => f.includes(w))) && r.keys.some(([, f]) => words.some((w) => w.length > 1 && f.startsWith(w)))) best = 70; // "zinzira keraniganj"
+      if (!best && raw.length > 2) { // places inside a matching upazila, then upazilas inside a matching district
+        if (r.area && r.upk.some(([k, f]) => k.startsWith(raw) || f.startsWith(fq))) best = 34;
+        else if (r.up && !r.area && (r.dist.toLowerCase().startsWith(raw) || r.dbn.startsWith(raw) || r.far.startsWith(fq))) best = 30;
+      }
+      return best && best + KIND_UP[r.kind];
+    };
+    let hits = geoIndex().map((r) => [score(r), r]).filter((x) => x[0]);
+    if (!hits.length && fq.length > 3) { // small spelling mistakes
+      const near = (a, b) => { let p = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[b.length]; };
+      const lim = fq.length > 7 ? 2 : 1;
+      hits = geoIndex().map((r) => { const d = Math.min(...r.keys.map(([, f]) => (Math.abs(f.length - fq.length) > 12 ? 9 : Math.min(near(fq, f), near(fq, f.slice(0, fq.length)))))); return [d <= lim ? 20 - 4 * d + KIND_UP[r.kind] : 0, r]; }).filter((x) => x[0]);
+    }
+    return hits.sort((a, b) => b[0] - a[0] || a[1].show.localeCompare(b[1].show)).slice(0, 40).map((x) => x[1]);
+  }
+  const geoLabel = (a) => [a.union, a.upazila, a.district].filter(Boolean).join(', ');
+  const geoFinder = (a) => (window.BD_GEO ? `<div class="geo-find"><input type="hidden" name="union" value="${esc((a && a.union) || '')}"><label for="geoq">Search your area <span class="geo-br">(Union or Thana)</span></label>
+      <span class="geo-in">${ICON.search}<input id="geoq" name="geoq" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" value="${esc(a && a.upazila ? geoLabel(a) : '')}" placeholder="Union or thana name" role="combobox" aria-expanded="false" aria-controls="geo-list" aria-autocomplete="list"></span>
+      <ul id="geo-list" class="geo-list" role="listbox" aria-label="Matching areas" hidden></ul></div>` : '');
+  function geoShow(f, q) {
+    const ul = f.querySelector('.geo-list'); const inp = f.elements.geoq; if (!ul) return;
+    const hits = geoSearch(q); const typed = !!String(q || '').trim();
+    ul.hidden = !typed; inp.setAttribute('aria-expanded', String(typed)); inp.removeAttribute('aria-activedescendant');
+    ul.innerHTML = hits.map((r, i) => `<li id="geo-o${i}" role="option" aria-selected="false" data-action="geo-pick" data-v="${esc([r.div, r.dist, r.up, r.area].join('|'))}"><b>${esc(r.show)}${r.bn ? ` <i>${esc(r.bn)}</i>` : ''}</b><small>${r.kind === 'District' ? 'Whole district, then choose the upazila' : `${r.area ? esc(r.up) + ', ' : ''}${esc(r.dist)}${r.div === r.dist ? '' : ', ' + esc(r.div)}`}</small></li>`).join('') || (typed ? `<li class="geo-none">${window.BD_AREAS || !areasLoading ? 'Not found. Search by union or thana name.' : 'Searching…'}</li>` : '');
+    ul.scrollTop = 0;
+  }
+  function geoPick(f, [div, dist, up, area]) {
+    const e = f.elements; if (!e.division) return;
+    e.division.value = div;
+    e.district.innerHTML = geoDistricts(div, dist); e.district.disabled = false; e.district.value = dist;
+    e.upazila.innerHTML = geoUpazilas(div, dist, up); e.upazila.disabled = false; e.upazila.value = up || '';
+    const eb = $('#form-errors'); if (eb) eb.innerHTML = '';
+    if (e.geoq) { e.union.value = area || ''; geoShow(f, ''); e.geoq.value = geoLabel({ union: area, upazila: up, district: dist }); }
+    geoZone(f);
+    if (f.dataset.form === 'checkout') updateSummary(f);
+    const next = up ? e.address : e.upazila; if (next) next.focus({ preventScroll: true });
+  }
+  function geoZone(f) {
+    const z = zoneAuto(f.elements.district.value);
+    const pick = f.querySelector('.zone-pick');
+    if (z && f.elements.zone) f.elements.zone.value = z;
+    if (pick) pick.hidden = zonesMappable();
+    const note = f.querySelector('.zone-note'); if (note) note.innerHTML = zoneNote(f.elements.district.value);
   }
   // Pick the delivery area from the district when the admin's area names allow it (Inside / Outside Dhaka).
   const zonesMappable = () => { const zs = ST().zones; return zs.length === 1 || (zs.some((z) => /inside|dhaka city/i.test(z.zone) && !/outside/i.test(z.zone)) && zs.some((z) => /outside/i.test(z.zone))); };
@@ -1252,6 +1461,7 @@
         </fieldset>
         <fieldset><legend>Delivery</legend>
           ${ST().pickup ? '<label class="radio"><input type="radio" name="delivery" value="delivery" checked> Home delivery</label><label class="radio"><input type="radio" name="delivery" value="pickup"> Store pickup (free)</label>' : '<input type="hidden" name="delivery" value="delivery">'}
+          ${geoFinder(la)}
           <div class="addr-grid">
             <label>Division <select name="division" data-geo="division" autocomplete="address-level1"><option value="">Choose division</option>${window.BD_GEO ? Object.keys(window.BD_GEO).map((d) => `<option value="${esc(d)}" ${la.division === d ? 'selected' : ''}>${esc(d)} · ${esc(window.BD_GEO[d].bn)}</option>`).join('') : ''}</select></label>
             <label>District <select name="district" data-geo="district" autocomplete="address-level2" ${la.division ? '' : 'disabled'}>${geoDistricts(la.division, la.district)}</select></label>
@@ -1277,7 +1487,7 @@
         <button class="btn" type="submit" id="checkout-go">${MANUAL[firstPay] ? `Continue to pay ${money(t.total)}` : 'Place order'}</button>
       </form>
       <aside class="summary"><h2>Order summary</h2>
-        <ul class="sum-items">${lines.map((x) => `<li><span class="sum-pic">${productPic(x.p)}<b>${x.l.qty}</b></span><span class="sum-name">${esc(x.p.name)}${x.v.label !== 'Standard' ? `<small>${esc(x.v.label)}</small>` : ''}</span><span class="sum-price">${money(x.total)}</span></li>`).join('')}</ul>
+        <ul class="sum-items">${sumItems(lines)}</ul>
         <div id="summary">${summaryHtml(t)}</div></aside>
     </div>`;
   }
@@ -1988,12 +2198,32 @@ const home = /^#?\/?(\?.*)?$/.test(here);
     startStrip();
     startShelf();
     startRails();
+    { const rf = document.querySelector('[data-form="review"]'); if (rf) { if (rf.dataset.pid !== rvPhotos.pid) { rvPhotos = []; rvPhotos.pid = rf.dataset.pid; } drawRvPhotos(rf); } }
     renderChat();
     if (document.querySelector('.lp-count[data-end]') && !lpTimer) { lpTick(); lpTimer = setInterval(lpTick, 1000); }
     const lpo = document.getElementById('lp-order'); const lps = document.querySelector('.lp-sticky');
     if (lpo && lps && 'IntersectionObserver' in window) new IntersectionObserver((es) => { lps.hidden = es[0].isIntersecting; }, { rootMargin: '0px 0px -30% 0px' }).observe(lpo);
   }
 
+  document.addEventListener('input', (e) => { const t = e.target; if (t.name !== 'geoq') return; geoShow(t.form, t.value); if (!window.BD_AREAS) loadAreas().then(() => { if (t.isConnected && document.activeElement === t) geoShow(t.form, t.value); }).catch(() => {}); });
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.name === 'rating' && t.closest('.rate')) { const o = t.closest('.rate').querySelector('.rate-say'); o.hidden = false; o.textContent = 'Your rating: ' + ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'][+t.value]; }
+    if (t.dataset && t.dataset.geo && t.form && t.form.elements.geoq) setTimeout(() => { const e2 = t.form.elements; e2.union.value = ''; e2.geoq.value = e2.upazila.value ? geoLabel({ upazila: e2.upazila.value, district: e2.district.value }) : ''; });
+  });
+  document.addEventListener('keydown', (e) => {
+    const t = e.target; if (!t || t.name !== 'geoq') return;
+    const ul = t.form.querySelector('.geo-list'); const li = [...ul.querySelectorAll('[role=option]')]; let i = li.findIndex((x) => x.getAttribute('aria-selected') === 'true');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); if (!li.length || ul.hidden) return;
+      i = (i + (e.key === 'ArrowDown' ? 1 : -1) + li.length) % li.length;
+      li.forEach((x, k) => x.setAttribute('aria-selected', String(k === i))); li[i].scrollIntoView({ block: 'nearest' }); t.setAttribute('aria-activedescendant', li[i].id);
+    } else if (e.key === 'Enter') { e.preventDefault(); if (!ul.hidden && li.length) geoPick(t.form, li[Math.max(0, i)].dataset.v.split('|')); } else if (e.key === 'Escape') geoShow(t.form, '');
+  });
+  document.addEventListener('focusin', (e) => { if (e.target.name === 'geoq') { loadAreas().catch(() => {}); if (e.target.value) e.target.select(); } });
+  // Left the search without choosing: show the area that is really selected, so the two never disagree.
+  document.addEventListener('focusout', (e) => { const t = e.target; if (t.name !== 'geoq') return; setTimeout(() => { if (!t.isConnected || document.activeElement === t || !t.form.elements.upazila.value) return; const e2 = t.form.elements; geoShow(t.form, ''); t.value = geoLabel({ union: e2.union.value, upazila: e2.upazila.value, district: e2.district.value }); }, 300); });
+  document.addEventListener('pointerdown', (e) => { document.querySelectorAll('.geo-list:not([hidden])').forEach((ul) => { if (!ul.parentElement.contains(e.target)) { ul.hidden = true; const i = ul.parentElement.querySelector('input'); if (i) i.setAttribute('aria-expanded', 'false'); } }); });
   // filters: the price labels follow the handles; on a computer every change shows at once
   document.addEventListener('input', (e) => {
     const f = e.target.type === 'range' && e.target.closest('#shop-form'); if (!f) return;
@@ -2025,23 +2255,28 @@ const home = /^#?\/?(\?.*)?$/.test(here);
       document.querySelectorAll('.drawer-pane').forEach((p) => { p.hidden = p.dataset.pane !== el.dataset.tab; });
     },
     buyNow(el) {
-      const sel = document.querySelector('input[name=variant]:checked');
+      const pdp = el.closest('.buy4'); const sel = pdp && document.querySelector('input[name=variant]:checked');
       const vid = el.dataset.vid || (sel && sel.value);
-      const qEl = $('#qty');
+      const qEl = pdp && $('#qty');
       const qty = Math.max(1, Math.min(99, parseInt((qEl && qEl.value) || '1', 10) || 1));
       const p = productById(el.dataset.pid);
       if (!p) return;
       const v = variantOf(p, vid);
       if (!v || v.stock <= 0) return toast('That option is out of stock.');
       if (qty > v.stock) return toast(`Only ${v.stock} left in stock.`);
-      state.buyNow = { key: v.id, productId: p.id, variantId: v.id, qty };
+      state.buyNow = { key: v.id, productId: p.id, variantId: v.id, qty }; if (el.dataset.ask) state.buyNow.ask = true;
       save();
       location.hash = '#/checkout';
     },
     'load-more'() { const y = window.scrollY; homeCount += 10; render(); window.scrollTo({ top: y, behavior: 'instant' }); },
-    shelf(el) { turnShelf(shelfAt + Number(el.dataset.d)); },
-    'shelf-to'(el) { turnShelf(Number(el.dataset.i)); },
-    'shelf-pick'(el) { const i = Number(el.dataset.i); if (i === shelfAt) location.hash = '#/shop?cat=' + shelfCats()[i].slug; else turnShelf(i); },
+    shelf(el) { goShelf(Math.round(SH.to) + Number(el.dataset.d)); },
+    'shelf-pick'(el) { const n = shelfCats().length; const i = Number(el.dataset.i); let d = (((i - Math.round(SH.to)) % n) + n) % n; if (d > n / 2) d -= n; if (!d) location.hash = '#/shop?cat=' + shelfCats()[i].slug; else goShelf(Math.round(SH.to) + d); },
+    'rv-photo'(el) { openPhotos([...el.parentElement.querySelectorAll('[data-action="rv-photo"]')], el); },
+    'rv-drop'(el) { rvPhotos.splice(Number(el.dataset.i), 1); drawRvPhotos(el.closest('form')); },
+    'lb-close'() { closePhotos(); },
+    'lb-go'(el) { if (lb) showPhoto(lb.i + Number(el.dataset.d)); },
+    'geo-pick'(el) { geoPick(el.closest('form'), el.dataset.v.split('|')); },
+    'bar-search'(el) { const b = el.closest('.shop-bar'); const q = b.querySelector('input'); if (b.classList.contains('find') && q.value.trim()) return $('#shop-form').requestSubmit(); b.classList.toggle('find'); if (b.classList.contains('find')) q.focus(); return undefined; },
     'rail-to'(el) { const b = el.closest('.prail'); if (b && b._go) b._go(Number(el.dataset.i)); },
     filters() { const f = document.querySelector('.shop-side'); if (f) document.body.classList.toggle('filters-open', f.classList.toggle('open')); },
     ptab(el) { document.querySelectorAll('.ptabs button').forEach((b) => b.setAttribute('aria-selected', String(b === el))); document.querySelectorAll('.ppane').forEach((x) => { x.hidden = x.dataset.pane !== el.dataset.t; }); },
@@ -2056,11 +2291,10 @@ const home = /^#?\/?(\?.*)?$/.test(here);
       el.setAttribute('aria-expanded', String(!m.hidden));
     },
     add(el) {
-      const sel = document.querySelector('input[name=variant]:checked');
-      const vid = el.dataset.vid || (sel && sel.value);
-      const qEl = $('#qty');
+      const pdp = el.closest('.buy4'); const sel = pdp && document.querySelector('input[name=variant]:checked');
+      const qEl = pdp && $('#qty');
       const qty = Math.max(1, Math.min(99, parseInt((qEl && qEl.value) || '1', 10) || 1));
-      addToCart(el.dataset.pid, vid, qty);
+      if (addToCart(el.dataset.pid, el.dataset.vid || (sel && sel.value), qty, !!el.dataset.ask)) location.hash = '#/cart';
     },
     step(el) {
       const q = $('#qty'); if (!q) return;
@@ -2191,14 +2425,12 @@ const home = /^#?\/?(\?.*)?$/.test(here);
       const fd = new FormData(f);
       const author = String(fd.get('author') || '').trim();
       const text = String(fd.get('text') || '').trim();
+      if (!fd.get('rating')) return toast('Tap a star row to give your rating.');
       if (!author || !text) return toast('Add your name and review text.');
       const rv = { id: 'R' + Date.now().toString(36), productId: f.dataset.pid, author, rating: parseInt(fd.get('rating'), 10) || 5, text, status: 'pending', at: today() };
-      if (BE) { BE.submit('review', rv).then(() => { flash = '<p class="notice">Thanks. Your review will show after the owner approves it.</p>'; render(); }).catch((e) => toast(e.message)); return; }
-      state.reviews.push(rv);
-      fireWebhook('review.created', { productId: f.dataset.pid });
-      save();
-      flash = '<p class="notice">Thanks. Your review will show after the owner approves it.</p>';
-      render();
+      const btn = f.querySelector('.btn'); if (btn.disabled) return undefined; btn.disabled = true; btn.textContent = rvPhotos.length ? 'Sending photos…' : 'Sending…';
+      sendRvPhotos().then((ph) => { if (ph.length) rv.photos = ph; }).then(() => sendReview(rv)).catch((e) => { btn.disabled = false; btn.textContent = 'Submit review'; toast(e.message); });
+      return undefined;
     },
     async track(f) {
       const fd = new FormData(f);
@@ -2371,7 +2603,7 @@ const home = /^#?\/?(\?.*)?$/.test(here);
     if (f) updateSummary(f);
     if (f && onLanding() && !lpc.started) { lpc.started = true; const ls = landingLines(); track('begin_checkout', { items: ls.reduce((a, x) => a + x.l.qty, 0), value: ls.reduce((a, x) => a + x.total, 0) }); }
   }));
-  window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', () => { render(); window.scrollTo({ top: 0, behavior: 'instant' }); }); // pages open at once, without sliding
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; render(); });
   window.addEventListener('appinstalled', () => { deferredInstall = null; render(); });
 
@@ -2393,7 +2625,7 @@ const home = /^#?\/?(\?.*)?$/.test(here);
     DEFAULT_SLIDES, defaultSite, art,
     money, esc, today, track, save, render, toast, replaceState, reset: () => replaceState(R.seed()),
     productById, stockOf, computeTotals, queueEmail, fireWebhook, isBusiness, returnPolicyDraft, defaultSettings,
-    FT, FEATURE_DEFAULTS, LP_SECTIONS, landingBySlug, get serverV() { return serverV; },
+    FT, FEATURE_DEFAULTS, LP_SECTIONS, reviewShots, shotUrl, landingBySlug, get serverV() { return serverV; },
     BE, storeImage: (src, folder) => (BE && BE.role ? BE.storeImage(src, folder) : Promise.resolve(src)),
     setState: (s) => { state = s; },
     setFlash(h) { flash = h; },
